@@ -1,3 +1,4 @@
+from events.filters import EventSearchFilter
 from django.db import IntegrityError, transaction
 from django.db.models import QuerySet
 from django.shortcuts import get_object_or_404
@@ -37,3 +38,10 @@ def update_event(event: Event, **validated_data) -> Event:
 def delete_event(event: Event) -> None:
     with transaction.atomic():
         event.delete()
+
+def search_events(query_params) -> QuerySet[Event]:
+    base_queryset = list_upcoming_events()
+    filterset = EventSearchFilter(data=query_params, queryset=base_queryset)
+    if not filterset.is_valid():
+        raise ValidationError(filterset.errors)
+    return filterset.qs.order_by("date_time")

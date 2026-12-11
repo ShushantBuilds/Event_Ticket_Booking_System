@@ -12,6 +12,7 @@ from events.services import (
     get_event_by_id,
     list_upcoming_events,
     update_event,
+    search_events,
 )
 
 
@@ -58,3 +59,14 @@ class EventDetailView(APIView):
         event = get_event_by_id(event_id)
         delete_event(event)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+class EventSearchView(APIView):
+    permission_classes = [IsAuthenticated]
+    pagination_class = StandardResultsPagination
+
+    def get(self, request):
+        queryset = search_events(request.query_params)
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(queryset, request, view=self)
+        serializer = EventSerializer(page, many=True)
+        return paginator.get_paginated_response(serializer.data)
