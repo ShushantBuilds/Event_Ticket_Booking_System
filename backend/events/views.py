@@ -6,13 +6,23 @@ from rest_framework.views import APIView
 from events.pagination import StandardResultsPagination
 from events.permissions import IsAdminRole
 from events.serializers import EventSerializer
+from events.serializers import (
+    AddSeatsSerializer,
+    BookingSerializer,
+    BookTicketsSerializer,
+    EventSerializer,
+)
 from events.services import (
+    add_event_seats,
+    book_tickets,
+    cancel_booking,
     create_event,
     delete_event,
     get_event_by_id,
     list_upcoming_events,
-    update_event,
+    list_user_bookings,
     search_events,
+    update_event,
 )
 
 
@@ -70,3 +80,49 @@ class EventSearchView(APIView):
         page = paginator.paginate_queryset(queryset, request, view=self)
         serializer = EventSerializer(page, many=True)
         return paginator.get_paginated_response(serializer.data)
+
+class EventBookView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, event_id):
+        serializer = BookTicketsSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        booking = book_tickets(
+            user=request.user,
+            event_id=event_id,
+            tickets=serializer.validated_data["tickets"],
+        )
+        return Response(BookingSerializer(booking).data, status=status.HTTP_201_CREATED)
+
+
+class EventAddSeatsView(APIView):
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    def post(self, request, event_id):
+        serializer = AddSeatsSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        event = add_event_seats(
+            event_id=event_id,
+            seats=serializer.validated_data["seats"],
+        )
+        return Response(EventSerializer(event).data, status=status.HTTP_200_OK)
+
+
+class MyBookingsListView(APIView):
+    permission_classes = [IsAuthenticated]
+    pagination_class = StandardResultsPagination
+
+    def get(self, request):
+        queryset = list_user_bookings(request.user)
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(queryset, request, view=self)
+        serializer = BookingSerializer(page, many=True)
+        return paginator.get_paginated_response(serializer.data)
+
+
+class BookingCancelView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, booking_id):
+        booking = cancel_booking(user=request.user, booking_id=booking_id)
+        return Response(BookingSerializer(booking).data, status=status.HTTP_200_OK)
