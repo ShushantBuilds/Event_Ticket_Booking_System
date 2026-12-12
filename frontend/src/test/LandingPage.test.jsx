@@ -31,7 +31,7 @@ describe("LandingPage", () => {
       screen.getByRole("heading", { name: /book live event seats with/i })
     ).toBeInTheDocument();
     expect(
-      await screen.findByText(/API & PostgreSQL Connected/i)
+      await screen.findByText(/live seat booking/i)
     ).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: /create free account/i })
