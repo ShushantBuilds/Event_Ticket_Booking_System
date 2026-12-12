@@ -3,6 +3,9 @@ import { AuthProvider } from "./context/AuthContext";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { Navbar } from "./components/Navbar";
 import { AuthPage } from "./pages/AuthPage";
+import { EventsPage } from "./pages/EventsPage";
+import { MyBookingsPage } from "./pages/MyBookingsPage";
+import { AdminPage } from "./pages/AdminPage";
 
 function AppShell({ children }) {
   return (
@@ -11,15 +14,6 @@ function AppShell({ children }) {
       <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
         {children}
       </main>
-    </div>
-  );
-}
-
-function PlaceholderPage({ title }) {
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-8">
-      <h2 className="text-xl font-bold text-slate-900">{title}</h2>
-      <p className="mt-1 text-sm text-slate-500">Ready for Sprint 6B implementation.</p>
     </div>
   );
 }
@@ -36,7 +30,7 @@ export default function App() {
             element={
               <ProtectedRoute>
                 <AppShell>
-                  <PlaceholderPage title="Upcoming Events" />
+                  <EventsPage />
                 </AppShell>
               </ProtectedRoute>
             }
@@ -46,7 +40,7 @@ export default function App() {
             element={
               <ProtectedRoute>
                 <AppShell>
-                  <PlaceholderPage title="My Bookings" />
+                  <MyBookingsPage />
                 </AppShell>
               </ProtectedRoute>
             }
@@ -56,7 +50,7 @@ export default function App() {
             element={
               <ProtectedRoute requireAdmin>
                 <AppShell>
-                  <PlaceholderPage title="Admin Event Studio" />
+                  <AdminPage />
                 </AppShell>
               </ProtectedRoute>
             }
