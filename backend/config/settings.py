@@ -70,6 +70,7 @@ DATABASES = {
             "postgres://postgres:postgres_dev_password@localhost:5432/ticket_booking",
         ),
         conn_max_age=60,
+        conn_health_checks=True,
     )
 }
 
@@ -128,9 +129,9 @@ SPECTACULAR_SETTINGS = {
     "SERVE_PERMISSIONS": ["rest_framework.permissions.AllowAny"],
 }
 
-# CSRF_TRUSTED_ORIGINS = [
-#     o.strip() for o in os.getenv("CSRF_TRUSTED_ORIGINS", "http://localhost:5173").split(",") if o.strip()
-# ]
+CSRF_TRUSTED_ORIGINS = [
+    o.strip() for o in os.getenv("CSRF_TRUSTED_ORIGINS", "http://localhost:5173").split(",") if o.strip()
+]
 
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=60),
