@@ -1,0 +1,17 @@
+﻿npx : npm error code ENOENT
+At line:1 char:1
++ npx vitest run --reporter=verbose --reporter=junit --outputFile.junit ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (npm error code ENOENT:String) [],  
+   RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+npm error syscall lstat
+npm error path C:\Users\shush\AppData\Roaming\npm
+npm error errno -4058
+npm error enoent ENOENT: no such file or directory, lstat 
+'C:\Users\shush\AppData\Roaming\npm'
+npm error enoent This is related to npm not being able to find a file.
+npm error enoent
+npm error A complete log of this run can be found in: C:\Users\shush\AppData\Loc
+al\npm-cache\_logs\2026-12-12T17_38_28_749Z-debug-0.log

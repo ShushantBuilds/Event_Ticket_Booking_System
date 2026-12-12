@@ -1,0 +1,119 @@
+﻿============================= test session starts =============================
+platform win32 -- Python 3.11.0, pytest-8.3.4, pluggy-1.7.0 -- D:\event_ticket_booking\backend\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+django: version: 5.1.4, settings: config.settings (from ini)
+rootdir: D:\event_ticket_booking\backend
+configfile: pytest.ini
+plugins: Faker-40.69.0, cov-6.0.0, django-4.9.0
+collecting ... collected 60 items
+
+accounts/tests/test_auth.py::TestUserRegistration::test_register_creates_user_and_returns_jwt_tokens PASSED [  1%]
+accounts/tests/test_auth.py::TestUserRegistration::test_register_ignores_client_supplied_admin_role PASSED [  3%]
+accounts/tests/test_auth.py::TestUserRegistration::test_register_rejects_duplicate_email_case_insensitive PASSED [  5%]
+accounts/tests/test_auth.py::TestUserRegistration::test_register_rejects_weak_password PASSED [  6%]
+accounts/tests/test_auth.py::TestUserLogin::test_login_with_valid_credentials_returns_jwt_tokens PASSED [  8%]
+accounts/tests/test_auth.py::TestUserLogin::test_login_with_wrong_password_returns_401 PASSED [ 10%]
+accounts/tests/test_auth.py::TestUserLogin::test_login_with_nonexistent_email_returns_401 PASSED [ 11%]
+events/tests/test_bookings.py::TestBookTickets::test_booking_requires_authentication PASSED [ 13%]
+events/tests/test_bookings.py::TestBookTickets::test_user_can_book_tickets_and_seats_decrement_with_price_snapshot PASSED [ 15%]
+events/tests/test_bookings.py::TestBookTickets::test_booking_rejects_invalid_ticket_counts_without_changing_seats[0] PASSED [ 16%]
+events/tests/test_bookings.py::TestBookTickets::test_booking_rejects_invalid_ticket_counts_without_changing_seats[-2] PASSED [ 18%]
+events/tests/test_bookings.py::TestBookTickets::test_booking_rejects_invalid_ticket_counts_without_changing_seats[2.5] PASSED [ 20%]
+events/tests/test_bookings.py::TestBookTickets::test_booking_rejects_invalid_ticket_counts_without_changing_seats[abc] PASSED [ 21%]
+events/tests/test_bookings.py::TestBookTickets::test_booking_rejects_invalid_ticket_counts_without_changing_seats[True] PASSED [ 23%]
+events/tests/test_bookings.py::TestBookTickets::test_booking_rejects_invalid_ticket_counts_without_changing_seats[False] PASSED [ 25%]
+events/tests/test_bookings.py::TestBookTickets::test_booking_rejects_invalid_ticket_counts_without_changing_seats[None] PASSED [ 26%]
+events/tests/test_bookings.py::TestBookTickets::test_booking_rejects_request_exceeding_available_seats PASSED [ 28%]
+events/tests/test_bookings.py::TestBookTickets::test_booking_rejects_past_event PASSED [ 30%]
+events/tests/test_bookings.py::TestBookTickets::test_booking_nonexistent_event_returns_404 PASSED [ 31%]
+events/tests/test_bookings.py::TestAddSeats::test_admin_can_add_seats_to_event PASSED [ 33%]
+events/tests/test_bookings.py::TestAddSeats::test_regular_user_cannot_add_seats PASSED [ 35%]
+events/tests/test_bookings.py::TestAddSeats::test_add_seats_rejects_invalid_seat_counts[0] PASSED [ 36%]
+events/tests/test_bookings.py::TestAddSeats::test_add_seats_rejects_invalid_seat_counts[-10] PASSED [ 38%]
+events/tests/test_bookings.py::TestAddSeats::test_add_seats_rejects_invalid_seat_counts[5.5] PASSED [ 40%]
+events/tests/test_bookings.py::TestAddSeats::test_add_seats_rejects_invalid_seat_counts[True] PASSED [ 41%]
+events/tests/test_bookings.py::TestAddSeats::test_add_seats_rejects_invalid_seat_counts[fifty] PASSED [ 43%]
+events/tests/test_bookings.py::TestMyBookingsAndCancellation::test_my_bookings_returns_only_logged_in_users_bookings PASSED [ 45%]
+events/tests/test_bookings.py::TestMyBookingsAndCancellation::test_owner_can_cancel_confirmed_booking_and_restore_seats PASSED [ 46%]
+events/tests/test_bookings.py::TestMyBookingsAndCancellation::test_other_user_cannot_cancel_someone_elses_booking PASSED [ 48%]
+events/tests/test_bookings.py::TestMyBookingsAndCancellation::test_booking_cannot_be_cancelled_twice PASSED [ 50%]
+events/tests/test_bookings.py::TestMyBookingsAndCancellation::test_booking_cannot_be_cancelled_after_event_starts PASSED [ 51%]
+events/tests/test_event_search.py::TestEventSearch::test_search_requires_authentication PASSED [ 53%]
+events/tests/test_event_search.py::TestEventSearch::test_search_by_name_is_case_insensitive_and_excludes_past_events PASSED [ 55%]
+events/tests/test_event_search.py::TestEventSearch::test_search_by_venue_partial_match PASSED [ 56%]
+events/tests/test_event_search.py::TestEventSearch::test_search_by_category_case_insensitive PASSED [ 58%]
+events/tests/test_event_search.py::TestEventSearch::test_search_by_price_range PASSED [ 60%]
+events/tests/test_event_search.py::TestEventSearch::test_search_by_iso_datetime_range PASSED [ 61%]
+events/tests/test_event_search.py::TestEventSearch::test_search_by_plain_date_includes_entire_end_day PASSED [ 63%]
+events/tests/test_event_search.py::TestEventSearch::test_search_with_combined_filters PASSED [ 65%]
+events/tests/test_event_search.py::TestEventSearch::test_search_rejects_inverted_price_range PASSED [ 66%]
+events/tests/test_event_search.py::TestEventSearch::test_search_rejects_inverted_date_range PASSED [ 68%]
+events/tests/test_event_search.py::TestEventSearch::test_search_rejects_invalid_param_formats PASSED [ 70%]
+events/tests/test_events.py::TestEventCreation::test_unauthenticated_request_is_rejected PASSED [ 71%]
+events/tests/test_events.py::TestEventCreation::test_admin_can_create_event PASSED [ 73%]
+events/tests/test_events.py::TestEventCreation::test_regular_user_cannot_create_event PASSED [ 75%]
+events/tests/test_events.py::TestEventCreation::test_create_event_rejects_duplicate_event_code_case_insensitive PASSED [ 76%]
+events/tests/test_events.py::TestEventCreation::test_create_event_rejects_negative_price_or_seats PASSED [ 78%]
+events/tests/test_events.py::TestEventListing::test_list_events_returns_only_upcoming_events_ordered_by_date PASSED [ 80%]
+events/tests/test_events.py::TestEventUpdateAndDelete::test_admin_can_update_event_and_keep_same_event_code PASSED [ 81%]
+events/tests/test_events.py::TestEventUpdateAndDelete::test_update_event_rejects_duplicate_code_of_another_event PASSED [ 83%]
+events/tests/test_events.py::TestEventUpdateAndDelete::test_regular_user_cannot_update_or_delete_event PASSED [ 85%]
+events/tests/test_events.py::TestEventUpdateAndDelete::test_admin_can_delete_event PASSED [ 86%]
+events/tests/test_events.py::TestEventUpdateAndDelete::test_updating_nonexistent_event_returns_404 PASSED [ 88%]
+events/tests/test_hardening.py::TestHardeningEndpoints::test_health_check_reports_connected_database_without_auth PASSED [ 90%]
+events/tests/test_hardening.py::TestHardeningEndpoints::test_auth_me_returns_current_user_profile PASSED [ 91%]
+events/tests/test_hardening.py::TestHardeningEndpoints::test_auth_me_requires_authentication PASSED [ 93%]
+events/tests/test_hardening.py::TestHardeningEndpoints::test_openapi_schema_and_swagger_docs_are_publicly_accessible PASSED [ 95%]
+events/tests/test_hardening.py::TestHardeningEndpoints::test_booking_endpoint_enforces_rate_throttling PASSED [ 96%]
+events/tests/test_concurrency.py::TestHighLoadConcurrency::test_concurrent_bookings_never_oversell_last_seats PASSED [ 98%]
+events/tests/test_concurrency.py::TestHighLoadConcurrency::test_concurrent_cancellations_restore_seats_only_once PASSED [100%]
+
+============================== warnings summary ===============================
+.venv\Lib\site-packages\coverage\core.py:108
+  D:\event_ticket_booking\backend\.venv\Lib\site-packages\coverage\core.py:108: CoverageWarning: Couldn't import C tracer: DLL load failed while importing tracer: An Application Control policy has blocked this file. (no-ctracer); see https://coverage.readthedocs.io/en/7.18.0/messages.html#warning-no-ctracer
+    warn(f"Couldn't import C tracer: {IMPORT_ERROR}", slug="no-ctracer", once=True)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: D:\event_ticket_booking\docs\test-reports\backend-junit.xml -
+
+---------- coverage: platform win32, python 3.11.0-final-0 -----------
+Name                                  Stmts   Miss  Cover   Missing
+-------------------------------------------------------------------
+accounts\__init__.py                      0      0   100%
+accounts\admin.py                         7      0   100%
+accounts\apps.py                          4      0   100%
+accounts\migrations\0001_initial.py       6      0   100%
+accounts\migrations\__init__.py           0      0   100%
+accounts\models.py                       39      7    82%   9, 11, 21-24, 50
+accounts\serializers.py                  24      0   100%
+accounts\services.py                     20      0   100%
+accounts\tests\__init__.py                0      0   100%
+accounts\tests\test_auth.py              59      0   100%
+accounts\urls.py                          4      0   100%
+accounts\views.py                        26      0   100%
+events\__init__.py                        0      0   100%
+events\admin.py                          12      0   100%
+events\apps.py                            4      0   100%
+events\filters.py                        53      2    96%   36, 42
+events\migrations\0001_initial.py         7      0   100%
+events\migrations\0002_booking.py         7      0   100%
+events\migrations\__init__.py             0      0   100%
+events\models.py                         38      2    95%   43, 88
+events\pagination.py                      5      0   100%
+events\permissions.py                     5      0   100%
+events\serializers.py                    58      2    97%   39, 51
+events\services.py                       80      8    90%   32-33, 43-44, 84-85, 104-105
+events\tests\__init__.py                  0      0   100%
+events\tests\conftest.py                 31      0   100%
+events\tests\test_bookings.py           126      0   100%
+events\tests\test_concurrency.py         60      0   100%
+events\tests\test_event_search.py        85      0   100%
+events\tests\test_events.py             110      0   100%
+events\tests\test_hardening.py           42      0   100%
+events\throttles.py                       5      0   100%
+events\urls.py                            3      0   100%
+events\views.py                          83      2    98%   58-59
+-------------------------------------------------------------------
+TOTAL                                  1003     23    98%
+
+======================= 60 passed, 1 warning in 38.58s ========================
