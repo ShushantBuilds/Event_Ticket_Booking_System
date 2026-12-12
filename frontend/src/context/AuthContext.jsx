@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
 import {
   apiClient,
   clearTokens,
@@ -11,14 +12,23 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [initializing, setInitializing] = useState(true);
+  const [justSignedOut, setJustSignedOut] = useState(false);
+  const location = useLocation();
 
-  const logout = useCallback(() => {
+  const logout = useCallback(({ manual = false } = {}) => {
     clearTokens();
+    setJustSignedOut(manual);
     setUser(null);
   }, []);
 
   useEffect(() => {
-    const handleExpired = () => logout();
+    if (justSignedOut && location.pathname === "/") {
+      setJustSignedOut(false);
+    }
+  }, [justSignedOut, location.pathname]);
+
+  useEffect(() => {
+    const handleExpired = () => logout({ manual: false });
     window.addEventListener("auth:expired", handleExpired);
     return () => window.removeEventListener("auth:expired", handleExpired);
   }, [logout]);
@@ -50,6 +60,7 @@ export function AuthProvider({ children }) {
   const login = async ({ email, password }) => {
     const { data } = await apiClient.post("/auth/login", { email, password });
     saveTokens(data.tokens);
+    setJustSignedOut(false);
     setUser(data.user);
     return data.user;
   };
@@ -61,6 +72,7 @@ export function AuthProvider({ children }) {
       password,
     });
     saveTokens(data.tokens);
+    setJustSignedOut(false);
     setUser(data.user);
     return data.user;
   };
@@ -70,6 +82,7 @@ export function AuthProvider({ children }) {
       value={{
         user,
         initializing,
+        justSignedOut,
         isAuthenticated: Boolean(user),
         isAdmin: user?.role === "admin",
         login,

@@ -2,7 +2,7 @@ import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 
 export function ProtectedRoute({ children, requireAdmin = false }) {
-  const { isAuthenticated, isAdmin, initializing } = useAuth();
+  const { isAuthenticated, isAdmin, initializing, justSignedOut } = useAuth();
   const location = useLocation();
 
   if (initializing) {
@@ -14,6 +14,9 @@ export function ProtectedRoute({ children, requireAdmin = false }) {
   }
 
   if (!isAuthenticated) {
+    if (justSignedOut) {
+      return <Navigate to="/" replace />;
+    }
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
