@@ -156,34 +156,6 @@ export function AuthPage({ mode = "login" }) {
             </button>
           </form>
 
-          {!isRegister && (
-            <div className="mt-6 border-t border-slate-100 pt-5">
-              <p className="mb-2.5 text-xs font-medium uppercase tracking-wider text-slate-400">
-                Quick-fill seeded demo accounts
-              </p>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    fillDemoCredentials("demo@eventpulse.dev", "DemoPass!123")
-                  }
-                  className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-100"
-                >
-                  Attendee Demo
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    fillDemoCredentials("admin@eventpulse.dev", "AdminPass!123")
-                  }
-                  className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs font-medium text-emerald-800 transition-colors hover:bg-emerald-100/70"
-                >
-                  Admin Demo
-                </button>
-              </div>
-            </div>
-          )}
-
           <p className="mt-6 text-center text-sm text-slate-600">
             {isRegister ? "Already have an account?" : "New to EventPulse?"}{" "}
             <Link

@@ -90,7 +90,9 @@ apiClient.interceptors.response.use(
 export function extractApiError(error, fallback = "Something went wrong. Please try again.") {
   const data = error?.response?.data;
   if (!data) return error?.message || fallback;
-  if (typeof data === "string") return data;
+  if (typeof data === "string") {
+      return data.trim().startsWith("<") ? fallback : data;
+    }
   if (typeof data.detail === "string") return data.detail;
 
   const messages = Object.entries(data).flatMap(([field, value]) => {
