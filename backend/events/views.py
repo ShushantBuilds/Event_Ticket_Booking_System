@@ -83,6 +83,7 @@ class EventSearchView(APIView):
 
 class EventBookView(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_scope = "booking"
 
     def post(self, request, event_id):
         serializer = BookTicketsSerializer(data=request.data)
@@ -122,6 +123,7 @@ class MyBookingsListView(APIView):
 
 class BookingCancelView(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_scope = "booking"
 
     def post(self, request, booking_id):
         booking = cancel_booking(user=request.user, booking_id=booking_id)
