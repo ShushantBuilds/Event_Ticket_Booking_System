@@ -466,6 +466,8 @@ npm run build      # production build check
 
 Coverage for `accounts` and `events` is collected on every backend run (`--cov=accounts --cov=events --cov-report=term-missing`, configured in `pytest.ini`).
 
+**Latest result: 60/60 backend tests passing (98% coverage) and 6/6 frontend tests passing.** Raw reports (plain text + JUnit XML for both suites) are committed in [`docs/test-reports/`](docs/test-reports/).
+
 ### Suite breakdown
 
 | Suite | File | Tests | What it proves |
@@ -483,14 +485,65 @@ Coverage for `accounts` and `events` is collected on every backend run (`--cov=a
 
 ### Backend run output
 
+**60 passed · 98% line coverage** (1,003 statements, 23 missed) against real PostgreSQL. The single warning is a local Windows notice that coverage fell back to its pure-Python tracer. Condensed below — the complete verbose output is in [`docs/test-reports/backend-test-report.txt`](docs/test-reports/backend-test-report.txt).
+
 ```text
-# Paste the output of `python -m pytest -v` here (including the coverage table)
+============================= test session starts =============================
+platform win32 -- Python 3.11.0, pytest-8.3.4, pluggy-1.7.0
+django: version: 5.1.4, settings: config.settings (from ini)
+rootdir: backend, configfile: pytest.ini
+plugins: Faker-40.69.0, cov-6.0.0, django-4.9.0
+collected 60 items
+
+accounts/tests/test_auth.py ............................... 7 passed
+events/tests/test_bookings.py .............................. 24 passed
+events/tests/test_event_search.py .......................... 11 passed
+events/tests/test_events.py ................................ 11 passed
+events/tests/test_hardening.py ............................. 5 passed
+events/tests/test_concurrency.py ........................... 2 passed
+
+---------- coverage: platform win32, python 3.11.0-final-0 -----------
+Name                                  Stmts   Miss  Cover   Missing
+-------------------------------------------------------------------
+accounts\admin.py                         7      0   100%
+accounts\models.py                       39      7    82%   9, 11, 21-24, 50
+accounts\serializers.py                  24      0   100%
+accounts\services.py                     20      0   100%
+accounts\views.py                        26      0   100%
+events\filters.py                        53      2    96%   36, 42
+events\models.py                         38      2    95%   43, 88
+events\pagination.py                      5      0   100%
+events\permissions.py                     5      0   100%
+events\serializers.py                    58      2    97%   39, 51
+events\services.py                       80      8    90%   32-33, 43-44, 84-85, 104-105
+events\throttles.py                       5      0   100%
+events\views.py                          83      2    98%   58-59
+(migrations, apps, urls and test modules: 100%)
+-------------------------------------------------------------------
+TOTAL                                  1003     23    98%
+
+======================= 60 passed, 1 warning in 38.58s ========================
 ```
 
 ### Frontend run output
 
+**6 passed across 2 test files.** Full output and JUnit XML: [`docs/test-reports/`](docs/test-reports/).
+
 ```text
-# Paste the output of `npm test` here
+> frontend@0.0.0 test
+> vitest run --reporter=verbose
+
+ RUN  v4.1.12
+
+ ✓ src/test/LandingPage.test.jsx > LandingPage > renders hero headline, auth links, and live PostgreSQL health pill  572ms
+ ✓ src/test/BookingFlows.test.jsx > EventCard availability states > disables Book button when event is sold out  224ms
+ ✓ src/test/BookingFlows.test.jsx > EventCard availability states > disables Book button when event has already started  17ms
+ ✓ src/test/BookingFlows.test.jsx > EventCard availability states > enables Book button when seats are available for an upcoming event  22ms
+ ✓ src/test/BookingFlows.test.jsx > EventsPage search and booking flow > lists events, searches by name, and books tickets via modal  682ms
+ ✓ src/test/BookingFlows.test.jsx > MyBookingsPage cancellation flow > renders Cancel button only for cancellable bookings and updates status on cancel  82ms
+
+ Test Files  2 passed (2)
+      Tests  6 passed (6)
 ```
 
 ---
