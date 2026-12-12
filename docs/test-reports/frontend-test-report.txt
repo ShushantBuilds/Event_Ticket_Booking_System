@@ -1,17 +1,20 @@
-﻿npx : npm error code ENOENT
-At line:1 char:1
-+ npx vitest run --reporter=verbose --reporter=junit --outputFile.junit ...
-+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : NotSpecified: (npm error code ENOENT:String) [],  
-   RemoteException
-    + FullyQualifiedErrorId : NativeCommandError
- 
-npm error syscall lstat
-npm error path C:\Users\shush\AppData\Roaming\npm
-npm error errno -4058
-npm error enoent ENOENT: no such file or directory, lstat 
-'C:\Users\shush\AppData\Roaming\npm'
-npm error enoent This is related to npm not being able to find a file.
-npm error enoent
-npm error A complete log of this run can be found in: C:\Users\shush\AppData\Loc
-al\npm-cache\_logs\2026-12-12T17_38_28_749Z-debug-0.log
+﻿
+> frontend@0.0.0 test
+> vitest run --reporter=verbose --reporter=junit --outputFile.junit=../docs/test-reports/frontend-junit.xml
+
+
+ RUN  v4.1.12 D:/event_ticket_booking/frontend
+
+ Ô£ô src/test/LandingPage.test.jsx > LandingPage > renders hero headline, auth links, and live PostgreSQL health pill 572ms
+ Ô£ô src/test/BookingFlows.test.jsx > EventCard availability states > disables Book button when event is sold out 224ms
+ Ô£ô src/test/BookingFlows.test.jsx > EventCard availability states > disables Book button when event has already started 17ms
+ Ô£ô src/test/BookingFlows.test.jsx > EventCard availability states > enables Book button when seats are available for an upcoming event 22ms
+ Ô£ô src/test/BookingFlows.test.jsx > EventsPage search and booking flow > lists events, searches by name, and books tickets via modal 682ms
+ Ô£ô src/test/BookingFlows.test.jsx > MyBookingsPage cancellation flow > renders Cancel button only for cancellable bookings and updates status on cancel 82ms
+
+ Test Files  2 passed (2)
+      Tests  6 passed (6)
+   Start at  23:14:57
+   Duration  19.73s (transform 1.16s, setup 2.33s, import 5.90s, tests 1.62s, environment 26.50s)
+
+JUNIT report written to D:/event_ticket_booking/docs/test-reports/frontend-junit.xml

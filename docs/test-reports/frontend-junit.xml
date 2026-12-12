@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="6" failures="0" errors="0" time="1.6180868">
+    <testsuite name="src/test/BookingFlows.test.jsx" timestamp="2026-12-12T17:45:17.371Z" hostname="Shushant_PC" tests="5" failures="0" errors="0" skipped="0" time="1.0345598">
+        <testcase classname="src/test/BookingFlows.test.jsx" name="EventCard availability states &gt; disables Book button when event is sold out" time="0.223802">
+        </testcase>
+        <testcase classname="src/test/BookingFlows.test.jsx" name="EventCard availability states &gt; disables Book button when event has already started" time="0.0174696">
+        </testcase>
+        <testcase classname="src/test/BookingFlows.test.jsx" name="EventCard availability states &gt; enables Book button when seats are available for an upcoming event" time="0.0220464">
+        </testcase>
+        <testcase classname="src/test/BookingFlows.test.jsx" name="EventsPage search and booking flow &gt; lists events, searches by name, and books tickets via modal" time="0.6823446">
+        </testcase>
+        <testcase classname="src/test/BookingFlows.test.jsx" name="MyBookingsPage cancellation flow &gt; renders Cancel button only for cancellable bookings and updates status on cancel" time="0.0819038">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/test/LandingPage.test.jsx" timestamp="2026-12-12T17:45:17.377Z" hostname="Shushant_PC" tests="1" failures="0" errors="0" skipped="0" time="0.583527">
+        <testcase classname="src/test/LandingPage.test.jsx" name="LandingPage &gt; renders hero headline, auth links, and live PostgreSQL health pill" time="0.5720114">
+        </testcase>
+    </testsuite>
+</testsuites>
