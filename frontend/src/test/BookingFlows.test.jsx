@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 
@@ -119,7 +119,9 @@ describe("EventsPage search and booking flow", () => {
 
     render(<EventsPage />);
 
-    expect(await screen.findByText("Acoustic Sunset Sessions")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Acoustic Sunset Sessions")
+    ).toBeInTheDocument();
 
     await user.type(screen.getByLabelText(/search event name/i), "Acoustic");
     await user.click(screen.getByRole("button", { name: /^search$/i }));
@@ -140,41 +142,100 @@ describe("EventsPage search and booking flow", () => {
   });
 });
 
-describe("MyBookingsPage cancellation flow", () => {
+describe("MyBookingsPage subtabs and cancellation flow", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("renders Cancel button only for cancellable bookings and updates status on cancel", async () => {
+  const baseConfirmedBooking = {
+    id: "bk-1",
+    tickets: 2,
+    total_price: "1600.00",
+    booked_at: FUTURE_ISO,
+    status: "confirmed",
+    can_cancel: true,
+    cancellation_blocked_reason: null,
+    refund_preview: {
+      refund_percentage: "80.00",
+      refund_amount: "1280.00",
+      cancellation_charge: "320.00",
+      policy_label: "Standard cancellation (48h–7 days before event)",
+      is_grace_period: false,
+    },
+    cancelled_at: null,
+    refund_percentage: null,
+    refund_amount: null,
+    cancellation_charge: null,
+    refund_status: "none",
+    refund_reason: "",
+    refund_reference: "",
+    refunded_at: null,
+    refund_note: "",
+    event: {
+      id: "ev-1",
+      event_code: "CONC-01",
+      name: "Indie Night",
+      venue: "Indore",
+      date_time: FUTURE_ISO,
+    },
+  };
+
+  it("cancels from Confirmed tab as pending and shows released refund in My Refunds tab", async () => {
     const user = userEvent.setup();
-    const confirmedBooking = {
-      id: "bk-1",
-      tickets: 2,
-      total_price: "1600.00",
-      booked_at: FUTURE_ISO,
-      status: "confirmed",
-      can_cancel: true,
-      event: {
-        id: "ev-1",
-        event_code: "CONC-01",
-        name: "Indie Night",
-        venue: "Indore",
-        date_time: FUTURE_ISO,
-      },
-    };
-    const cancelledBooking = {
-      ...confirmedBooking,
+    const pendingRefundBooking = {
+      ...baseConfirmedBooking,
       status: "cancelled",
       can_cancel: false,
+      refund_preview: null,
+      cancelled_at: new Date().toISOString(),
+      refund_percentage: "80.00",
+      refund_amount: "1280.00",
+      cancellation_charge: "320.00",
+      refund_status: "pending",
+      refund_reason: "Standard cancellation (48h–7 days before event)",
+      refund_reference: "",
+    };
+    const releasedRefundBooking = {
+      ...pendingRefundBooking,
+      refund_status: "processed",
+      refund_reference: "RFND-ADMIN999999",
+      refunded_at: new Date().toISOString(),
+      refund_note: "Approved by finance",
     };
 
-    bookingsApi.fetchMyBookings.mockResolvedValue({
-      count: 1,
-      next: null,
-      previous: null,
-      results: [confirmedBooking],
+    bookingsApi.fetchMyBookings.mockImplementation((_page, tab) => {
+      if (tab === "confirmed") {
+        return Promise.resolve({
+          count: 1,
+          next: null,
+          previous: null,
+          results: [baseConfirmedBooking],
+        });
+      }
+      if (tab === "cancelled") {
+        return Promise.resolve({
+          count: 1,
+          next: null,
+          previous: null,
+          results: [pendingRefundBooking],
+        });
+      }
+      if (tab === "refunds") {
+        return Promise.resolve({
+          count: 1,
+          next: null,
+          previous: null,
+          results: [releasedRefundBooking],
+        });
+      }
+      return Promise.resolve({
+        count: 0,
+        next: null,
+        previous: null,
+        results: [],
+      });
     });
-    bookingsApi.cancelBooking.mockResolvedValue(cancelledBooking);
+    bookingsApi.cancelBooking.mockResolvedValue(pendingRefundBooking);
 
     render(
       <MemoryRouter>
@@ -182,13 +243,116 @@ describe("MyBookingsPage cancellation flow", () => {
       </MemoryRouter>
     );
 
-    const cancelBtn = await screen.findByRole("button", { name: /cancel booking/i });
+    // 1. Confirmed tab loads by default
+    expect(bookingsApi.fetchMyBookings).toHaveBeenCalledWith(1, "confirmed");
+    const cancelBtn = await screen.findByRole("button", {
+      name: /cancel booking/i,
+    });
     await user.click(cancelBtn);
+
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByText(
+        /standard cancellation \(48h–7 days before event\)/i
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/estimated refund \(80%\)/i)
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(dialog).getByRole("button", { name: /confirm cancellation/i })
+    );
 
     await waitFor(() => {
       expect(bookingsApi.cancelBooking).toHaveBeenCalledWith("bk-1");
     });
-    expect(screen.queryByRole("button", { name: /cancel booking/i })).not.toBeInTheDocument();
-    expect(screen.getByText(/seats have been released/i)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /pending admin release/i
+    );
+
+    // 2. Switch to Cancelled subtab and verify pending status badge
+    await user.click(screen.getByRole("tab", { name: /cancelled/i }));
+    await waitFor(() => {
+      expect(bookingsApi.fetchMyBookings).toHaveBeenCalledWith(1, "cancelled");
+    });
+    const cancelledCard = await screen.findByRole("article");
+    expect(
+      within(cancelledCard).getByText(/^pending admin release$/i)
+    ).toBeInTheDocument();
+
+    // 3. Switch to My Refunds subtab and verify admin-released refund
+    await user.click(screen.getByRole("tab", { name: /my refunds/i }));
+    await waitFor(() => {
+      expect(bookingsApi.fetchMyBookings).toHaveBeenCalledWith(1, "refunds");
+    });
+    expect(await screen.findByText(/RFND-ADMIN999999/i)).toBeInTheDocument();
+    expect(screen.getByText(/refund released/i)).toBeInTheDocument();
+    expect(screen.getByText(/approved by finance/i)).toBeInTheDocument();
+  });
+
+  it("closes modal without cancelling when user clicks Keep Booking", async () => {
+    const user = userEvent.setup();
+
+    bookingsApi.fetchMyBookings.mockResolvedValue({
+      count: 1,
+      next: null,
+      previous: null,
+      results: [baseConfirmedBooking],
+    });
+
+    render(
+      <MemoryRouter>
+        <MyBookingsPage />
+      </MemoryRouter>
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: /cancel booking/i })
+    );
+    const dialog = screen.getByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: /keep booking/i })
+    );
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(bookingsApi.cancelBooking).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("button", { name: /cancel booking/i })
+    ).toBeInTheDocument();
+  });
+
+  it("hides Cancel button and displays cutoff reason for non-cancellable bookings", async () => {
+    const blockedBooking = {
+      ...baseConfirmedBooking,
+      id: "bk-2",
+      can_cancel: false,
+      refund_preview: null,
+      cancellation_blocked_reason:
+        "Cancellations close 2 hours before the event starts.",
+    };
+
+    bookingsApi.fetchMyBookings.mockResolvedValue({
+      count: 1,
+      next: null,
+      previous: null,
+      results: [blockedBooking],
+    });
+
+    render(
+      <MemoryRouter>
+        <MyBookingsPage />
+      </MemoryRouter>
+    );
+
+    expect(
+      await screen.findByText(
+        /cancellations close 2 hours before the event starts/i
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /cancel booking/i })
+    ).not.toBeInTheDocument();
   });
 });

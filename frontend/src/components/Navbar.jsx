@@ -1,5 +1,13 @@
 import { NavLink, useNavigate } from "react-router-dom";
-import { Ticket, CalendarDays, ReceiptText, ShieldCheck, LogOut } from "lucide-react";
+import {
+  Ticket,
+  CalendarDays,
+  ReceiptText,
+  ShieldCheck,
+  Wallet,
+  LogOut,
+  QrCode,
+} from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 
 export function Navbar() {
@@ -46,10 +54,20 @@ export function Navbar() {
               <span>My Bookings</span>
             </NavLink>
             {isAdmin && (
-              <NavLink to="/admin" className={linkClass}>
-                <ShieldCheck className="h-4 w-4" />
-                <span>Admin</span>
-              </NavLink>
+              <>
+                <NavLink to="/admin" end className={linkClass}>
+                  <ShieldCheck className="h-4 w-4" />
+                  <span>Admin</span>
+                </NavLink>
+                <NavLink to="/admin/refunds" className={linkClass}>
+                  <Wallet className="h-4 w-4" />
+                  <span>Refunds</span>
+                </NavLink>
+                <NavLink to="/admin/check-in" className={linkClass}>
+                  <QrCode className="h-4 w-4" />
+                  <span>Check-In</span>
+                </NavLink>
+              </>
             )}
           </nav>
         </div>
