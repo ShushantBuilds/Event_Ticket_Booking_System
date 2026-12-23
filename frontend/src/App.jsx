@@ -9,6 +9,7 @@ import { MyBookingsPage } from "./pages/MyBookingsPage";
 import { AdminPage } from "./pages/AdminPage";
 import { AdminRefundsPage } from "./pages/AdminRefundsPage";
 import { AdminCheckInPage } from "./pages/AdminCheckInPage";
+import { AdminAnalyticsPage } from "./pages/AdminAnalyticsPage";
 
 function AppShell({ children }) {
   return (
@@ -84,6 +85,22 @@ export default function App() {
             element={
               <ProtectedRoute requireAdmin>
                 <AdminCheckInPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/analytics"
+            element={
+              <ProtectedRoute requireAdmin>
+                <AdminAnalyticsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/promos"
+            element={
+              <ProtectedRoute requireAdmin>
+                <AdminPromosPage />
               </ProtectedRoute>
             }
           />

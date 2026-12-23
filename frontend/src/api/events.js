@@ -1,7 +1,11 @@
 import { apiClient } from "./client";
 
-export async function fetchUpcomingEvents(page = 1) {
-  const { data } = await apiClient.get("/events", { params: { page } });
+export async function fetchUpcomingEvents(page = 1, { includeCancelled = false } = {}) {
+  const params = { page };
+  if (includeCancelled) {
+    params.include_cancelled = "true";
+  }
+  const { data } = await apiClient.get("/events", { params });
   return data;
 }
 
@@ -37,9 +41,19 @@ export async function addEventSeats(eventId, seats) {
   return data;
 }
 
-export async function bookEventTickets(eventId, tickets) {
-  const { data } = await apiClient.post(`/events/${eventId}/book`, {
-    tickets: Number(tickets),
+export async function bookEventTickets(eventId, tickets, promoCode = "") {
+  const payload = { tickets };
+  if (promoCode && promoCode.trim()) {
+    payload.promo_code = promoCode.trim();
+  }
+  const { data } = await apiClient.post(`/events/${eventId}/book`, payload);
+  return data;
+}
+
+export async function cancelEvent(eventId, { reason, autoReleaseRefunds = false }) {
+  const { data } = await apiClient.post(`/events/${eventId}/cancel`, {
+    reason,
+    auto_release_refunds: autoReleaseRefunds,
   });
   return data;
 }

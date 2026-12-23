@@ -7,6 +7,8 @@ import {
   Wallet,
   LogOut,
   QrCode,
+  BarChart3,
+  Tag,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 
@@ -66,6 +68,14 @@ export function Navbar() {
                 <NavLink to="/admin/check-in" className={linkClass}>
                   <QrCode className="h-4 w-4" />
                   <span>Check-In</span>
+                </NavLink>
+                <NavLink to="/admin/analytics" className={linkClass}>
+                  <BarChart3 className="h-4 w-4" />
+                  <span>Analytics</span>
+                </NavLink>
+                <NavLink to="/admin/promos" className={linkClass}>
+                  <Tag className="h-4 w-4" />
+                  <span>Promos</span>
                 </NavLink>
               </>
             )}

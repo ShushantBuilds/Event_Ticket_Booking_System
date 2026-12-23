@@ -5,6 +5,7 @@ import {
   MapPin,
   Ticket,
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   XCircle,
   ReceiptText,
@@ -232,7 +233,9 @@ export function MyBookingsPage() {
           <p className="mt-3 text-xs text-slate-500">
             Eligible refunds enter <strong>Pending Admin Release</strong> and appear as{" "}
             <strong>Refund Released</strong> with a tracking reference in{" "}
-            <strong>My Refunds</strong> once approved by an administrator.
+            <strong>My Refunds</strong> once approved by an administrator. If an event
+            is cancelled by the organizer, all confirmed attendees automatically
+            receive a <strong>100% full refund</strong> with zero cancellation fee.
           </p>
         </div>
       )}
@@ -338,6 +341,7 @@ export function MyBookingsPage() {
           <div className="space-y-4">
             {bookings.map((booking) => {
               const isConfirmed = booking.status === "confirmed";
+              const isEventCancelled = booking.event.status === "cancelled";
               const hasRefundRecord =
                 !isConfirmed &&
                 booking.refund_amount !== null &&
@@ -365,6 +369,13 @@ export function MyBookingsPage() {
                             <XCircle className="h-3.5 w-3.5" />
                           )}
                           {booking.status}
+                        </span>
+                      )}
+
+                      {isEventCancelled && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-xs font-semibold text-rose-700">
+                          <AlertTriangle className="h-3 w-3" />
+                          Event Cancelled by Organizer
                         </span>
                       )}
 
@@ -429,6 +440,13 @@ export function MyBookingsPage() {
                         {booking.tickets === 1 ? "ticket" : "tickets"}
                       </span>
                     </div>
+
+                    {isEventCancelled && booking.event.cancellation_reason && (
+                      <div className="rounded-xl border border-rose-200 bg-rose-50/70 px-3.5 py-2 text-xs text-rose-800">
+                        <strong>Organizer notice:</strong>{" "}
+                        {booking.event.cancellation_reason}
+                      </div>
+                    )}
 
                     {hasRefundRecord && (
                       <div className="mt-2 rounded-xl border border-slate-100 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600">

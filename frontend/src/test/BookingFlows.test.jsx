@@ -8,9 +8,11 @@ import { EventsPage } from "../pages/EventsPage";
 import { MyBookingsPage } from "../pages/MyBookingsPage";
 import * as eventsApi from "../api/events";
 import * as bookingsApi from "../api/bookings";
+import * as promosApi from "../api/promos";
 
 vi.mock("../api/events");
 vi.mock("../api/bookings");
+vi.mock("../api/promos");
 
 const FUTURE_ISO = new Date(Date.now() + 86400000 * 5).toISOString();
 const PAST_ISO = new Date(Date.now() - 86400000).toISOString();
@@ -139,6 +141,168 @@ describe("EventsPage search and booking flow", () => {
 
     expect(await screen.findByText(/booking confirmed/i)).toBeInTheDocument();
     expect(eventsApi.bookEventTickets).toHaveBeenCalledWith("ev-10", 2);
+  });
+
+  it("applies a promo code preview and submits the promo code on booking", async () => {
+    const user = userEvent.setup();
+    const sampleEvent = {
+      id: "ev-20",
+      event_code: "CONC-20",
+      name: "Jazz Rooftop Live",
+      venue: "Indore",
+      category: "concert",
+      date_time: FUTURE_ISO,
+      ticket_price: "1000.00",
+      seats_available: 10,
+    };
+
+    eventsApi.fetchUpcomingEvents.mockResolvedValue({
+      count: 1,
+      next: null,
+      previous: null,
+      results: [sampleEvent],
+    });
+    promosApi.previewEventPromo.mockResolvedValue({
+      promo_code: "EARLY20",
+      description: "20% off",
+      discount_type: "percentage",
+      discount_value: "20.00",
+      subtotal_price: "2000.00",
+      discount_amount: "400.00",
+      total_price: "1600.00",
+    });
+    eventsApi.bookEventTickets.mockResolvedValue({
+      id: "bk-20",
+      tickets: 2,
+      pass_code: "EP-7F9A-3C2B",
+      subtotal_price: "2000.00",
+      discount_amount: "400.00",
+      total_price: "1600.00",
+      promo_code_snapshot: "EARLY20",
+      status: "confirmed",
+    });
+
+    render(<EventsPage />);
+
+    expect(await screen.findByText("Jazz Rooftop Live")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /book tickets/i }));
+
+    const dialog = screen.getByRole("dialog");
+    await user.click(within(dialog).getByLabelText(/increase tickets/i));
+    await user.type(within(dialog).getByLabelText(/promo code/i), "early20");
+    await user.click(within(dialog).getByRole("button", { name: /^apply$/i }));
+
+    await waitFor(() => {
+      expect(promosApi.previewEventPromo).toHaveBeenCalledWith(
+        "ev-20",
+        2,
+        "EARLY20"
+      );
+    });
+    expect(
+      await within(dialog).findByText(/promo \(EARLY20\)/i)
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/total after discount/i)
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(dialog).getByRole("button", { name: /confirm booking/i })
+    );
+
+    expect(
+      await within(dialog).findByText(/booking confirmed/i)
+    ).toBeInTheDocument();
+    expect(eventsApi.bookEventTickets).toHaveBeenCalledWith(
+      "ev-20",
+      2,
+      "EARLY20"
+    );
+    expect(
+      within(dialog).getByText(/promo \(EARLY20\)/i)
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText("EP-7F9A-3C2B")).toBeInTheDocument();
+  });
+
+  it("shows promo error on invalid code and invalidates applied promo if ticket count changes", async () => {
+    const user = userEvent.setup();
+    const sampleEvent = {
+      id: "ev-21",
+      event_code: "CONC-21",
+      name: "Midnight Comedy Jam",
+      venue: "Indore",
+      category: "theatre",
+      date_time: FUTURE_ISO,
+      ticket_price: "500.00",
+      seats_available: 10,
+    };
+
+    eventsApi.fetchUpcomingEvents.mockResolvedValue({
+      count: 1,
+      next: null,
+      previous: null,
+      results: [sampleEvent],
+    });
+    promosApi.previewEventPromo
+      .mockRejectedValueOnce({
+        response: { data: { detail: "This promo code has expired." } },
+      })
+      .mockResolvedValueOnce({
+        promo_code: "SAVE10",
+        description: "10% off",
+        discount_type: "percentage",
+        discount_value: "10.00",
+        subtotal_price: "500.00",
+        discount_amount: "50.00",
+        total_price: "450.00",
+      });
+    eventsApi.bookEventTickets.mockResolvedValue({
+      id: "bk-21",
+      tickets: 2,
+      total_price: "1000.00",
+      status: "confirmed",
+    });
+
+    render(<EventsPage />);
+
+    expect(await screen.findByText("Midnight Comedy Jam")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /book tickets/i }));
+
+    const dialog = screen.getByRole("dialog");
+    const promoInput = within(dialog).getByLabelText(/promo code/i);
+
+    // 1. Invalid code shows alert
+    await user.type(promoInput, "OLD50");
+    await user.click(within(dialog).getByRole("button", { name: /^apply$/i }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      /expired/i
+    );
+
+    // 2. Valid code applies
+    await user.clear(promoInput);
+    await user.type(promoInput, "SAVE10");
+    await user.click(within(dialog).getByRole("button", { name: /^apply$/i }));
+    expect(
+      await within(dialog).findByText(/promo \(SAVE10\)/i)
+    ).toBeInTheDocument();
+
+    // 3. Changing ticket count invalidates applied promo so stale discount isn't booked
+    await user.click(within(dialog).getByLabelText(/increase tickets/i));
+    expect(
+      within(dialog).getByText(/ticket count changed/i)
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: /^apply$/i })
+    ).toBeInTheDocument();
+
+    // 4. Booking without re-applying sends 2-arg call (no promo)
+    await user.click(
+      within(dialog).getByRole("button", { name: /confirm booking/i })
+    );
+    expect(
+      await within(dialog).findByText(/booking confirmed/i)
+    ).toBeInTheDocument();
+    expect(eventsApi.bookEventTickets).toHaveBeenCalledWith("ev-21", 2);
   });
 });
 

@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { Search, SlidersHorizontal, RotateCcw, AlertCircle, CalendarX2 } from "lucide-react";
+import {
+  Search,
+  SlidersHorizontal,
+  RotateCcw,
+  AlertCircle,
+  CalendarX2,
+} from "lucide-react";
 import { fetchUpcomingEvents, searchEvents } from "../api/events";
 import { extractApiError } from "../api/client";
 import { EventCard } from "../components/EventCard";
@@ -78,7 +84,10 @@ export function EventsPage() {
     setEvents((prev) =>
       prev.map((ev) =>
         ev.id === eventId
-          ? { ...ev, seats_available: Math.max(0, ev.seats_available - ticketsBooked) }
+          ? {
+              ...ev,
+              seats_available: Math.max(0, ev.seats_available - ticketsBooked),
+            }
           : ev
       )
     );
@@ -92,7 +101,8 @@ export function EventsPage() {
             Upcoming Events
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Real-time seat availability backed by row-locked inventory protection.
+            Real-time seat availability backed by row-locked inventory
+            protection.
           </p>
         </div>
         <span className="font-mono-num inline-flex self-start rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-600 sm:self-auto">
@@ -141,7 +151,9 @@ export function EventsPage() {
             >
               {CATEGORIES.map((cat) => (
                 <option key={cat || "all"} value={cat}>
-                  {cat ? cat.charAt(0).toUpperCase() + cat.slice(1) : "All categories"}
+                  {cat
+                    ? cat.charAt(0).toUpperCase() + cat.slice(1)
+                    : "All categories"}
                 </option>
               ))}
             </select>
@@ -341,6 +353,7 @@ export function EventsPage() {
 
       {selectedEvent && (
         <BookingModal
+          key={selectedEvent.id}
           event={selectedEvent}
           onClose={() => setSelectedEvent(null)}
           onBooked={handleBooked}
