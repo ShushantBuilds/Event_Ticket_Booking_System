@@ -12,6 +12,12 @@ from events.views import (
     AdminVerifyTicketView,
     AdminCheckInView,
     AdminCheckInListView,
+    EventCancelView,
+    AdminAnalyticsView, 
+    AdminEventAttendeesExportView,
+    EventPromoPreviewView,
+    AdminPromoListCreateView,
+    AdminPromoDetailView,
 )
 
 urlpatterns = [
@@ -31,4 +37,18 @@ urlpatterns = [
     path("admin/check-in/verify", AdminVerifyTicketView.as_view(), name="admin-check-in-verify"),
     path("admin/check-in", AdminCheckInView.as_view(), name="admin-check-in"),
     path("admin/check-ins", AdminCheckInListView.as_view(), name="admin-check-ins"),
+    path("events/<uuid:event_id>/cancel", EventCancelView.as_view(), name="event-cancel"),
+    path("admin/analytics", AdminAnalyticsView.as_view(), name="admin-analytics"),
+    path(
+        "admin/events/<uuid:event_id>/attendees/export",
+        AdminEventAttendeesExportView.as_view(),
+        name="admin-event-attendees-export",
+    ),
+    path(
+        "events/<uuid:event_id>/promo-preview",
+        EventPromoPreviewView.as_view(),
+        name="event-promo-preview",
+    ),
+    path("admin/promos", AdminPromoListCreateView.as_view(), name="admin-promo-list-create"),
+    path("admin/promos/<uuid:promo_id>", AdminPromoDetailView.as_view(), name="admin-promo-detail"),
 ]

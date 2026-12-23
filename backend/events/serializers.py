@@ -1,7 +1,7 @@
 from decimal import Decimal
 from rest_framework import serializers
 
-from events.models import Booking, Event
+from events.models import Booking, Event, PromoCode
 from events.refunds import evaluate_cancellation
 
 from events.tickets import build_ticket_qr_payload
@@ -34,8 +34,11 @@ class EventSerializer(serializers.ModelSerializer):
             "seats_available",
             "created_at",
             "updated_at",
+            "status",
+            "cancelled_at",
+            "cancellation_reason",
         )
-        read_only_fields = ("id", "created_at", "updated_at")
+        read_only_fields = ("id", "created_at", "updated_at", "status", "cancelled_at", "cancellation_reason")
 
     def validate_event_code(self, value: str) -> str:
         normalized = value.strip().upper()
@@ -79,12 +82,17 @@ class EventSummarySerializer(serializers.ModelSerializer):
             "category",
             "date_time",
             "ticket_price",
+            "status",
+            "cancellation_reason"
         )
         read_only_fields = fields
 
 
 class BookTicketsSerializer(serializers.Serializer):
     tickets = StrictPositiveIntegerField(min_value=1)
+    promo_code = serializers.CharField(
+        max_length=40, required=False, allow_blank=True, default=""
+    )
 
 
 class AddSeatsSerializer(serializers.Serializer):
@@ -103,6 +111,7 @@ class BookingSerializer(serializers.ModelSerializer):
     refund_preview = serializers.SerializerMethodField()
     is_checked_in = serializers.SerializerMethodField()
     qr_payload = serializers.SerializerMethodField()
+    subtotal_price = serializers.SerializerMethodField()
 
     class Meta:
         model = Booking
@@ -130,6 +139,9 @@ class BookingSerializer(serializers.ModelSerializer):
             "refund_reference",
             "refunded_at",
             "refund_note",
+            "subtotal_price", 
+            "discount_amount", 
+            "promo_code_snapshot",
         )
         read_only_fields = fields
 
@@ -142,6 +154,10 @@ class BookingSerializer(serializers.ModelSerializer):
             booked_at=obj.booked_at,
             is_checked_in=obj.checked_in_at is not None,
         )
+
+    def get_subtotal_price(self, obj: Booking) -> str:
+        value = obj.subtotal_price if obj.subtotal_price is not None else obj.total_price
+        return f"{value:.2f}"
 
     def get_is_checked_in(self, obj: Booking) -> bool:
         return obj.checked_in_at is not None
@@ -213,3 +229,101 @@ class AdminCheckInSerializer(BookingSerializer):
         if obj.checked_in_by is None:
             return None
         return obj.checked_in_by.full_name
+
+class CancelEventSerializer(serializers.Serializer):
+    reason = serializers.CharField(max_length=255)
+    auto_release_refunds = serializers.BooleanField(required=False, default=False)
+
+    def validate_reason(self, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise serializers.ValidationError("Cancellation reason cannot be blank.")
+        return cleaned
+
+class PromoPreviewSerializer(serializers.Serializer):
+    tickets = StrictPositiveIntegerField(min_value=1)
+    promo_code = serializers.CharField(max_length=40)
+
+
+class PromoCodeSerializer(serializers.ModelSerializer):
+    event_code = serializers.CharField(source="event.event_code", read_only=True, default=None)
+    event_name = serializers.CharField(source="event.name", read_only=True, default=None)
+
+    class Meta:
+        model = PromoCode
+        fields = (
+            "id",
+            "code",
+            "description",
+            "discount_type",
+            "discount_value",
+            "max_discount_amount",
+            "event",
+            "event_code",
+            "event_name",
+            "min_tickets",
+            "max_redemptions",
+            "redemptions_count",
+            "per_user_limit",
+            "valid_from",
+            "valid_until",
+            "is_active",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = ("id", "redemptions_count", "created_at", "updated_at")
+
+    def validate_code(self, value: str) -> str:
+        normalized = value.strip().upper()
+        if not normalized or " " in normalized:
+            raise serializers.ValidationError(
+                "Promo code must be non-empty and cannot contain spaces."
+            )
+        qs = PromoCode.objects.filter(code__iexact=normalized)
+        if self.instance is not None:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError("A promo code with this code already exists.")
+        return normalized
+
+    def validate(self, attrs):
+        discount_type = attrs.get(
+            "discount_type",
+            self.instance.discount_type if self.instance else PromoCode.DiscountType.PERCENTAGE,
+        )
+        discount_value = attrs.get(
+            "discount_value",
+            self.instance.discount_value if self.instance else None,
+        )
+        max_discount = attrs.get(
+            "max_discount_amount",
+            self.instance.max_discount_amount if self.instance else None,
+        )
+        valid_from = attrs.get(
+            "valid_from", self.instance.valid_from if self.instance else None
+        )
+        valid_until = attrs.get(
+            "valid_until", self.instance.valid_until if self.instance else None
+        )
+
+        if discount_value is not None and discount_value <= Decimal("0.00"):
+            raise serializers.ValidationError(
+                {"discount_value": ["Discount value must be greater than 0."]}
+            )
+        if (
+            discount_type == PromoCode.DiscountType.PERCENTAGE
+            and discount_value is not None
+            and discount_value > Decimal("100.00")
+        ):
+            raise serializers.ValidationError(
+                {"discount_value": ["Percentage discount cannot exceed 100%."]}
+            )
+        if max_discount is not None and max_discount <= Decimal("0.00"):
+            raise serializers.ValidationError(
+                {"max_discount_amount": ["Max discount cap must be greater than 0."]}
+            )
+        if valid_from and valid_until and valid_until <= valid_from:
+            raise serializers.ValidationError(
+                {"valid_until": ["Expiry time must be after valid_from."]}
+            )
+        return attrs

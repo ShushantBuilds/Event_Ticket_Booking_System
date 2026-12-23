@@ -1,14 +1,14 @@
 from django.contrib import admin, messages
 from rest_framework.exceptions import ValidationError
 
-from events.models import Booking, Event
+from events.models import Booking, Event, PromoCode
 from events.services import release_booking_refund
 
 
 @admin.register(Event)
 class EventAdmin(admin.ModelAdmin):
-    list_display = ("event_code", "name", "category", "date_time", "ticket_price", "seats_available")
-    list_filter = ("category",)
+    list_display = ("event_code", "name", "category", "date_time", "ticket_price", "seats_available", "status")
+    list_filter = ("category", "status")
     search_fields = ("event_code", "name", "venue")
 
 
@@ -39,6 +39,7 @@ class BookingAdmin(admin.ModelAdmin):
         "pass_code",
         "checked_in_at",
         "checked_in_by",
+        "cancelled_at",
     )
     actions = ["release_selected_refunds"]
 
@@ -69,3 +70,19 @@ class BookingAdmin(admin.ModelAdmin):
                 f"Skipped {skipped} booking(s) not in pending refund status.",
                 level=messages.WARNING,
             )
+
+@admin.register(PromoCode)
+class PromoCodeAdmin(admin.ModelAdmin):
+    list_display = (
+        "code",
+        "discount_type",
+        "discount_value",
+        "event",
+        "redemptions_count",
+        "max_redemptions",
+        "is_active",
+        "valid_until",
+    )
+    list_filter = ("is_active", "discount_type")
+    search_fields = ("code", "description")
+    readonly_fields = ("redemptions_count", "created_at", "updated_at")
