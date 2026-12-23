@@ -10,6 +10,7 @@ import { AdminPage } from "./pages/AdminPage";
 import { AdminRefundsPage } from "./pages/AdminRefundsPage";
 import { AdminCheckInPage } from "./pages/AdminCheckInPage";
 import { AdminAnalyticsPage } from "./pages/AdminAnalyticsPage";
+import { AdminPromosPage } from "./pages/AdminPromosPage";
 
 function AppShell({ children }) {
   return (
