@@ -41,8 +41,9 @@ def get_admin_analytics() -> dict:
         cancelled_events=Count("id", filter=Q(status=Event.Status.CANCELLED)),
     )
 
+    paid_statuses = Q(status__in=[Booking.Status.CONFIRMED, Booking.Status.CANCELLED])
     booking_totals = Booking.objects.aggregate(
-        total_bookings=Count("id"),
+        total_bookings=Count("id", filter=paid_statuses),
         confirmed_bookings=Count("id", filter=Q(status=Booking.Status.CONFIRMED)),
         cancelled_bookings=Count("id", filter=Q(status=Booking.Status.CANCELLED)),
         tickets_sold=Coalesce(
@@ -59,7 +60,7 @@ def get_admin_analytics() -> dict:
             ),
             0,
         ),
-        gross_revenue=Coalesce(Sum("total_price"), ZERO),
+        gross_revenue=Coalesce(Sum("total_price", filter=paid_statuses), ZERO),
         confirmed_revenue=Coalesce(
             Sum("total_price", filter=Q(status=Booking.Status.CONFIRMED)), ZERO
         ),

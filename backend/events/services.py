@@ -1,19 +1,22 @@
-import uuid
-from events.tickets import parse_ticket_code
 from decimal import Decimal
+import uuid
+
 from django.db import IntegrityError, transaction
-from django.db.models import Case, F, IntegerField, QuerySet, When
+from django.db.models import Case, F, IntegerField, Q, QuerySet, When
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from events.filters import EventSearchFilter
-from events.models import Booking, Event, PromoCode
+from events.models import Booking, Event, PaymentTransaction, PromoCode, Notification
+from events.payments import _expire_holds_for_locked_event
 from events.promos import evaluate_promo_code, normalize_promo_code
 from events.refunds import evaluate_cancellation, generate_refund_reference
+from events.tickets import parse_ticket_code
+from events.notifications import log_admin_action, notify_user, notify_users_bulk
 
-VALID_BOOKING_TABS = {"confirmed", "cancelled", "refunds"}
+VALID_BOOKING_TABS = {"confirmed", "pending", "cancelled", "refunds"}
 VALID_ADMIN_REFUND_FILTERS = {
     Booking.RefundStatus.PENDING,
     Booking.RefundStatus.PROCESSED,
@@ -91,10 +94,12 @@ def book_tickets(*, user, event_id, tickets: int, promo_code: str = "") -> Booki
         except Event.DoesNotExist as exc:
             raise Http404("Event not found.") from exc
 
+        now = timezone.now()
+        _expire_holds_for_locked_event(event=event, now=now)
+
         if event.status == Event.Status.CANCELLED:
             raise ValidationError({"detail": "This event has been cancelled."})
 
-        now = timezone.now()
         if event.date_time <= now:
             raise ValidationError(
                 {"detail": "Cannot book tickets for an event that has already started."}
@@ -138,8 +143,7 @@ def book_tickets(*, user, event_id, tickets: int, promo_code: str = "") -> Booki
 
         event.seats_available -= tickets
         event.save(update_fields=["seats_available", "updated_at"])
-
-        return Booking.objects.create(
+        booking = Booking.objects.create(
             user=user,
             event=event,
             tickets=tickets,
@@ -150,6 +154,18 @@ def book_tickets(*, user, event_id, tickets: int, promo_code: str = "") -> Booki
             promo_code_snapshot=promo_snapshot,
             status=Booking.Status.CONFIRMED,
         )
+
+        notify_user(
+            user_id=user.id,
+            kind=Notification.Kind.BOOKING_CONFIRMED,
+            title=f"Booking confirmed: {event.name}",
+            message=(
+                f"{tickets} ticket(s) confirmed (Pass {booking.pass_code}). "
+                f"Total paid: ₹{total_price:.2f}."
+            ),
+            link="/bookings",
+        )
+        return booking
 
 
 def add_event_seats(*, event_id, seats: int) -> Event:
@@ -168,7 +184,11 @@ def add_event_seats(*, event_id, seats: int) -> Event:
 
 
 def list_user_bookings(user, *, tab: str | None = None) -> QuerySet[Booking]:
-    queryset = Booking.objects.filter(user=user).select_related("event")
+    queryset = (
+        Booking.objects.filter(user=user)
+        .select_related("event")
+        .prefetch_related("payments")
+    )
 
     if not tab:
         return queryset.order_by("-booked_at")
@@ -176,11 +196,23 @@ def list_user_bookings(user, *, tab: str | None = None) -> QuerySet[Booking]:
     normalized_tab = tab.strip().lower()
     if normalized_tab not in VALID_BOOKING_TABS:
         raise ValidationError(
-            {"tab": ["Invalid tab. Expected one of: confirmed, cancelled, refunds."]}
+            {
+                "tab": [
+                    "Invalid tab. Expected one of: confirmed, pending, cancelled, refunds."
+                ]
+            }
         )
 
     if normalized_tab == "confirmed":
         return queryset.filter(status=Booking.Status.CONFIRMED).order_by("-booked_at")
+
+    if normalized_tab == "pending":
+        now = timezone.now()
+        return queryset.filter(
+            status=Booking.Status.PENDING_PAYMENT,
+        ).filter(
+            Q(hold_expires_at__isnull=True) | Q(hold_expires_at__gt=now)
+        ).order_by("hold_expires_at", "-booked_at")
 
     if normalized_tab == "cancelled":
         return queryset.filter(status=Booking.Status.CANCELLED).order_by(
@@ -209,6 +241,19 @@ def cancel_booking(*, user, booking_id) -> Booking:
 
         if booking.status == Booking.Status.CANCELLED:
             raise ValidationError({"detail": "This booking has already been cancelled."})
+
+        if booking.status == Booking.Status.PENDING_PAYMENT:
+            raise ValidationError(
+                {
+                    "detail": (
+                        "Unpaid seat holds cannot be cancelled for a refund. "
+                        "Release the hold instead."
+                    )
+                }
+            )
+
+        if booking.status != Booking.Status.CONFIRMED:
+            raise ValidationError({"detail": "Only confirmed bookings can be cancelled."})
 
         event = Event.objects.select_for_update().get(id=booking.event_id)
         now = timezone.now()
@@ -259,8 +304,10 @@ def cancel_booking(*, user, booking_id) -> Booking:
 
 
 def list_admin_cancellations(*, refund_status: str | None = None) -> QuerySet[Booking]:
-    queryset = Booking.objects.filter(status=Booking.Status.CANCELLED).select_related(
-        "event", "user", "refunded_by"
+    queryset = (
+        Booking.objects.filter(status=Booking.Status.CANCELLED)
+        .select_related("event", "user", "refunded_by")
+        .prefetch_related("payments")
     )
 
     if refund_status:
@@ -328,9 +375,30 @@ def release_booking_refund(*, admin_user, booking_id, note: str = "") -> Booking
                 "refund_note",
             ]
         )
+        notify_user(
+            user_id=booking.user_id,
+            kind=Notification.Kind.REFUND_RELEASED,
+            title=f"Refund released: ₹{booking.refund_amount:.2f}",
+            message=(
+                f"Your refund for {booking.event.name} has been released "
+                f"(Ref: {booking.refund_reference})."
+            ),
+            link="/bookings",
+        )
+        log_admin_action(
+            actor=admin_user,
+            action="refund.released",
+            target_type="Booking",
+            target_id=booking.id,
+            summary=f"Released ₹{booking.refund_amount:.2f} refund ({booking.refund_reference})",
+            metadata={"event_code": booking.event.event_code, "note": booking.refund_note},
+        )
         return booking
 
-def _find_booking_by_code(queryset: QuerySet[Booking], parsed: dict[str, str | None]) -> Booking:
+
+def _find_booking_by_code(
+    queryset: QuerySet[Booking], parsed: dict[str, str | None]
+) -> Booking:
     try:
         if parsed["booking_id"]:
             booking_uuid = uuid.UUID(parsed["booking_id"])
@@ -351,6 +419,22 @@ def verify_ticket_pass(*, raw_code: str) -> dict:
             "validity": "cancelled",
             "can_check_in": False,
             "message": "This event was cancelled by the organizer.",
+            "booking": booking,
+        }
+
+    if booking.status == Booking.Status.PENDING_PAYMENT:
+        return {
+            "validity": "cancelled",
+            "can_check_in": False,
+            "message": "Payment has not been completed for this booking.",
+            "booking": booking,
+        }
+
+    if booking.status == Booking.Status.EXPIRED:
+        return {
+            "validity": "cancelled",
+            "can_check_in": False,
+            "message": "This booking hold has expired and is not valid for entry.",
             "booking": booking,
         }
 
@@ -390,6 +474,16 @@ def check_in_booking(*, admin_user, raw_code: str) -> Booking:
         if booking.event.status == Event.Status.CANCELLED:
             raise ValidationError({"detail": "This event was cancelled by the organizer."})
 
+        if booking.status == Booking.Status.PENDING_PAYMENT:
+            raise ValidationError(
+                {"detail": "Payment has not been completed for this booking."}
+            )
+
+        if booking.status == Booking.Status.EXPIRED:
+            raise ValidationError(
+                {"detail": "This booking hold has expired and is not valid for entry."}
+            )
+
         if booking.status != Booking.Status.CONFIRMED:
             raise ValidationError(
                 {"detail": "This booking was cancelled and is not valid for entry."}
@@ -410,6 +504,7 @@ def list_checked_in_bookings(*, event_id: str | None = None) -> QuerySet[Booking
     queryset = (
         Booking.objects.filter(checked_in_at__isnull=False)
         .select_related("event", "user", "checked_in_by")
+        .prefetch_related("payments")
         .order_by("-checked_in_at")
     )
     if event_id:
@@ -420,6 +515,7 @@ def list_checked_in_bookings(*, event_id: str | None = None) -> QuerySet[Booking
         queryset = queryset.filter(event_id=parsed_event_id)
     return queryset
 
+
 def cancel_event(
     *,
     admin_user,
@@ -428,8 +524,9 @@ def cancel_event(
     auto_release_refunds: bool = False,
 ) -> dict:
     """
-    Atomically cancels an active upcoming event and converts all confirmed
-    bookings into 100% organizer-fault refunds (0% cancellation charge).
+    Atomically cancels an active upcoming event, expires any open PENDING_PAYMENT
+    seat holds (releasing their promo slots), and converts all CONFIRMED bookings
+    into 100% organizer-fault refunds (0% cancellation charge).
     """
     cleaned_reason = (reason or "").strip()
     if not cleaned_reason:
@@ -464,6 +561,87 @@ def cancel_event(
             ]
         )
 
+        # 1. Expire ALL remaining PENDING_PAYMENT holds (active or elapsed) in
+        #    canonical lock order: Event (locked) -> PromoCode -> Booking.
+        pending_meta = list(
+            Booking.objects.filter(
+                event=event, status=Booking.Status.PENDING_PAYMENT
+            ).values_list("id", "promo_code_id")
+        )
+        if pending_meta:
+            promo_ids = sorted({pid for _, pid in pending_meta if pid is not None})
+            locked_promos = {}
+            if promo_ids:
+                for promo in (
+                    PromoCode.objects.select_for_update()
+                    .filter(id__in=promo_ids)
+                    .order_by("id")
+                ):
+                    locked_promos[promo.id] = promo
+
+            pending_bookings = list(
+                Booking.objects.select_for_update()
+                .filter(event=event, status=Booking.Status.PENDING_PAYMENT)
+                .order_by("id")
+            )
+            if pending_bookings:
+                promo_decrements: dict = {}
+                expired_ids = []
+                for hold in pending_bookings:
+                    hold.status = Booking.Status.EXPIRED
+                    expired_ids.append(hold.id)
+                    if hold.promo_code_id:
+                        promo_decrements[hold.promo_code_id] = (
+                            promo_decrements.get(hold.promo_code_id, 0) + 1
+                        )
+
+                Booking.objects.bulk_update(pending_bookings, ["status"])
+                notify_users_bulk(
+                    [
+                        {
+                            "user_id": b.user_id,
+                            "kind": Notification.Kind.EVENT_CANCELLED,
+                            "title": f"Event cancelled: {event.name}",
+                            "message": (
+                                f"Organizer notice: {cleaned_reason}. "
+                                + (
+                                    f"Full refund of ₹{b.refund_amount:.2f} released ({b.refund_reference})."
+                                    if b.refund_status == Booking.RefundStatus.PROCESSED
+                                    else f"100% refund of ₹{b.refund_amount:.2f} queued for release."
+                                    if b.refund_amount and b.refund_amount > Decimal("0.00")
+                                    else "No charge applied."
+                                )
+                            ),
+                            "link": "/bookings",
+                        }
+                        for b in confirmed_bookings
+                    ]
+                )
+                log_admin_action(
+                    actor=admin_user,
+                    action="event.cancelled",
+                    target_type="Event",
+                    target_id=event.id,
+                    summary=f"Cancelled {event.event_code} ({len(confirmed_bookings)} bookings affected)",
+                    metadata={"reason": cleaned_reason, "auto_release_refunds": auto_release_refunds},
+                )
+
+                for pid, dec in promo_decrements.items():
+                    promo = locked_promos.get(pid)
+                    if promo:
+                        promo.redemptions_count = max(0, promo.redemptions_count - dec)
+                        promo.save(update_fields=["redemptions_count", "updated_at"])
+
+                PaymentTransaction.objects.filter(
+                    booking_id__in=expired_ids,
+                    status=PaymentTransaction.Status.INITIATED,
+                ).update(
+                    status=PaymentTransaction.Status.EXPIRED,
+                    failure_reason=f"Event cancelled by organizer: {cleaned_reason}"[:255],
+                    updated_at=now,
+                )
+
+        # 2. Convert all CONFIRMED bookings into 100% organizer-fault refunds
         confirmed_bookings = list(
             Booking.objects.select_for_update()
             .filter(event=event, status=Booking.Status.CONFIRMED)
@@ -518,6 +696,36 @@ def cancel_event(
                     "refund_note",
                 ],
             )
+            notify_users_bulk(
+                [
+                    {
+                        "user_id": b.user_id,
+                        "kind": Notification.Kind.EVENT_CANCELLED,
+                        "title": f"Event cancelled: {event.name}",
+                        "message": (
+                            f"Organizer notice: {cleaned_reason}. "
+                            + (
+                                f"Full refund of ₹{b.refund_amount:.2f} released ({b.refund_reference})."
+                                if b.refund_status == Booking.RefundStatus.PROCESSED
+                                else f"100% refund of ₹{b.refund_amount:.2f} queued for release."
+                                if b.refund_amount and b.refund_amount > Decimal("0.00")
+                                else "No charge applied."
+                            )
+                        ),
+                        "link": "/bookings",
+                    }
+                    for b in confirmed_bookings
+                ]
+            )
+
+        log_admin_action(
+            actor=admin_user,
+            action="event.cancelled",
+            target_type="Event",
+            target_id=event.id,
+            summary=f"Cancelled {event.event_code} ({len(confirmed_bookings)} bookings affected)",
+            metadata={"reason": cleaned_reason, "auto_release_refunds": auto_release_refunds},
+        )
 
         return {
             "event": event,
@@ -526,6 +734,7 @@ def cancel_event(
             "refunds_released": refunds_released,
             "total_refund_amount": total_refund_amount,
         }
+
 
 def preview_promo_for_event(*, user, event_id, tickets: int, promo_code: str) -> dict:
     event = get_event_by_id(event_id)

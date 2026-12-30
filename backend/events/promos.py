@@ -65,7 +65,11 @@ def evaluate_promo_code(
             {"promo_code": ["This promo code has reached its redemption limit."]}
         )
 
-    user_uses = Booking.objects.filter(user=user, promo_code=promo).count()
+    user_uses = (
+        Booking.objects.filter(user=user, promo_code=promo)
+        .exclude(status=Booking.Status.EXPIRED)
+        .count()
+    )
     if user_uses >= promo.per_user_limit:
         raise ValidationError(
             {
@@ -86,7 +90,6 @@ def evaluate_promo_code(
     else:
         discount = promo.discount_value.quantize(CENT, rounding=ROUND_HALF_UP)
 
-    # Never allow discount to push total below ₹0.00
     discount = min(discount, subtotal)
     total = (subtotal - discount).quantize(CENT, rounding=ROUND_HALF_UP)
 

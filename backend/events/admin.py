@@ -1,7 +1,7 @@
 from django.contrib import admin, messages
 from rest_framework.exceptions import ValidationError
 
-from events.models import Booking, Event, PromoCode
+from events.models import Booking, Event, PromoCode, PaymentTransaction
 from events.services import release_booking_refund
 
 
@@ -86,3 +86,18 @@ class PromoCodeAdmin(admin.ModelAdmin):
     list_filter = ("is_active", "discount_type")
     search_fields = ("code", "description")
     readonly_fields = ("redemptions_count", "created_at", "updated_at")
+
+@admin.register(PaymentTransaction)
+class PaymentTransactionAdmin(admin.ModelAdmin):
+    list_display = (
+        "gateway_order_id",
+        "gateway_payment_id",
+        "user",
+        "amount",
+        "method",
+        "status",
+        "created_at",
+    )
+    list_filter = ("status", "method")
+    search_fields = ("gateway_order_id", "gateway_payment_id", "user__email")
+    readonly_fields = ("created_at", "updated_at")
