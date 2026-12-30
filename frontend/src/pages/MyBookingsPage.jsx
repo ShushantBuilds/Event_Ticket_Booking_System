@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Calendar,
+  CalendarPlus,
   MapPin,
   Ticket,
   AlertCircle,
@@ -19,6 +20,7 @@ import {
 import { cancelBooking, fetchMyBookings } from "../api/bookings";
 import { extractApiError } from "../api/client";
 import { formatCurrency, formatEventDate } from "../utils/formatters";
+import { downloadBookingIcs } from "../utils/calendar";
 import { ETicketModal } from "../components/ETicketModal";
 
 const SUBTABS = [
@@ -90,7 +92,6 @@ export function MyBookingsPage() {
     setFeedback("");
     try {
       const updated = await cancelBooking(booking.id);
-      // Remove from Confirmed tab immediately; user can track it under Cancelled / My Refunds
       setBookings((prev) =>
         activeTab === "confirmed"
           ? prev.filter((item) => item.id !== booking.id)
@@ -541,6 +542,17 @@ export function MyBookingsPage() {
                         >
                           <QrCode className="h-3.5 w-3.5" />
                           View E-Ticket
+                        </button>
+                      )}
+
+                      {isConfirmed && (
+                        <button
+                          type="button"
+                          onClick={() => downloadBookingIcs(booking)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+                        >
+                          <CalendarPlus className="h-3.5 w-3.5" />
+                          Add to Calendar
                         </button>
                       )}
 

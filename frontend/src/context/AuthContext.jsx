@@ -16,9 +16,25 @@ export function AuthProvider({ children }) {
   const location = useLocation();
 
   const logout = useCallback(({ manual = false } = {}) => {
+    const tokens = getStoredTokens();
+    if (manual && tokens?.refresh && tokens?.access) {
+      apiClient
+        .post(
+          "/auth/logout",
+          { refresh: tokens.refresh },
+          { headers: { Authorization: `Bearer ${tokens.access}` } }
+        )
+        .catch(() => {});
+    }
     clearTokens();
     setJustSignedOut(manual);
     setUser(null);
+  }, []);
+
+  const refreshUser = useCallback(async () => {
+    const { data } = await apiClient.get("/auth/me");
+    setUser(data);
+    return data;
   }, []);
 
   useEffect(() => {
@@ -88,6 +104,7 @@ export function AuthProvider({ children }) {
         login,
         register,
         logout,
+        refreshUser,
       }}
     >
       {children}

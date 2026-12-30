@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   X,
   Minus,
@@ -6,23 +6,90 @@ import {
   CheckCircle2,
   AlertCircle,
   Tag,
+  Clock,
+  CreditCard,
+  Smartphone,
+  Building2,
+  ShieldCheck,
 } from "lucide-react";
-import { bookEventTickets } from "../api/events";
+import {
+  confirmHoldPayment,
+  createCheckoutHold,
+  createIdempotencyKey,
+  releaseCheckoutHold,
+} from "../api/payments";
 import { previewEventPromo } from "../api/promos";
 import { extractApiError } from "../api/client";
 import { formatCurrency, formatEventDate } from "../utils/formatters";
 
-export function BookingModal({ event, onClose, onBooked }) {
+const PAYMENT_METHODS = [
+  { id: "upi", label: "UPI", icon: Smartphone },
+  { id: "card", label: "Card", icon: CreditCard },
+  { id: "netbanking", label: "NetBanking", icon: Building2 },
+];
+
+const BANKS = ["HDFC Bank", "ICICI Bank", "State Bank of India", "Axis Bank"];
+
+function formatCountdown(seconds) {
+  const safe = Math.max(0, seconds);
+  const mins = String(Math.floor(safe / 60)).padStart(2, "0");
+  const secs = String(safe % 60).padStart(2, "0");
+  return `${mins}:${secs}`;
+}
+
+export function BookingModal({ event, onClose, onBooked, onSeatsReleased }) {
   const [tickets, setTickets] = useState(1);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
-  const [confirmedBooking, setConfirmedBooking] = useState(null);
 
+  // Promo code state
   const [promoInput, setPromoInput] = useState("");
   const [appliedPromo, setAppliedPromo] = useState(null);
   const [promoLoading, setPromoLoading] = useState(false);
   const [promoError, setPromoError] = useState("");
   const [promoStaleNotice, setPromoStaleNotice] = useState("");
+
+  // 2-phase checkout hold & payment state
+  const [holdData, setHoldData] = useState(null); // { booking, payment }
+  const [secondsLeft, setSecondsLeft] = useState(0);
+  const [releasingHold, setReleasingHold] = useState(false);
+  const [confirmedResult, setConfirmedResult] = useState(null); // { booking, payment }
+
+  // Dummy payment gateway form state
+  const [paymentMethod, setPaymentMethod] = useState("upi");
+  const [upiId, setUpiId] = useState("demo@okaxis");
+  const [cardNumber, setCardNumber] = useState("4242 4242 4242 4242");
+  const [bankName, setBankName] = useState(BANKS[0]);
+  const [simOutcome, setSimOutcome] = useState("success");
+
+  // Stable idempotency keys (rotated only when user starts a new distinct attempt)
+  const holdKeyRef = useRef(createIdempotencyKey());
+  const payKeyRef = useRef(createIdempotencyKey());
+
+  // Live 10-minute seat-hold countdown
+  useEffect(() => {
+    if (!holdData?.booking?.hold_expires_at || confirmedResult) return undefined;
+
+    const calcRemaining = () =>
+      Math.max(
+        0,
+        Math.ceil(
+          (new Date(holdData.booking.hold_expires_at).getTime() - Date.now()) /
+            1000
+        )
+      );
+
+    setSecondsLeft(calcRemaining());
+    const timer = setInterval(() => {
+      const remaining = calcRemaining();
+      setSecondsLeft(remaining);
+      if (remaining <= 0) {
+        clearInterval(timer);
+      }
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [holdData, confirmedResult]);
 
   if (!event) return null;
 
@@ -31,8 +98,10 @@ export function BookingModal({ event, onClose, onBooked }) {
   const finalTotal = appliedPromo
     ? Number(appliedPromo.total_price)
     : estimatedSubtotal;
+  const holdExpired = Boolean(holdData) && secondsLeft <= 0;
 
   const invalidateAppliedPromo = () => {
+    holdKeyRef.current = createIdempotencyKey();
     if (appliedPromo) {
       setAppliedPromo(null);
       setPromoStaleNotice(
@@ -75,6 +144,7 @@ export function BookingModal({ event, onClose, onBooked }) {
       const preview = await previewEventPromo(event.id, tickets, code);
       setAppliedPromo(preview);
       setPromoInput(preview.promo_code);
+      holdKeyRef.current = createIdempotencyKey();
     } catch (err) {
       setAppliedPromo(null);
       setPromoError(extractApiError(err, "Invalid or ineligible promo code."));
@@ -88,6 +158,7 @@ export function BookingModal({ event, onClose, onBooked }) {
     setPromoInput("");
     setPromoError("");
     setPromoStaleNotice("");
+    holdKeyRef.current = createIdempotencyKey();
   };
 
   const handlePromoKeyDown = (e) => {
@@ -99,23 +170,101 @@ export function BookingModal({ event, onClose, onBooked }) {
     }
   };
 
-  const handleConfirmBooking = async (e) => {
+  // Stage 1: Create 10-minute seat hold (or instant confirm if ₹0)
+  const handleReserveHold = async (e) => {
     e.preventDefault();
     setSubmitting(true);
     setError("");
     try {
-      const booking = appliedPromo?.promo_code
-        ? await bookEventTickets(event.id, tickets, appliedPromo.promo_code)
-        : await bookEventTickets(event.id, tickets);
-      setConfirmedBooking(booking);
+      const result = appliedPromo?.promo_code
+        ? await createCheckoutHold(
+            event.id,
+            tickets,
+            appliedPromo.promo_code,
+            holdKeyRef.current
+          )
+        : await createCheckoutHold(event.id, tickets, "", holdKeyRef.current);
+
       onBooked(event.id, tickets);
+
+      if (result.booking.status === "confirmed") {
+        setConfirmedResult(result);
+      } else {
+        setHoldData(result);
+        payKeyRef.current = createIdempotencyKey();
+      }
     } catch (err) {
-      setError(extractApiError(err, "Unable to complete booking."));
+      setError(extractApiError(err, "Unable to reserve seats."));
+      holdKeyRef.current = createIdempotencyKey();
     } finally {
       setSubmitting(false);
     }
   };
 
+  // Stage 2: Execute Dummy Payment Gateway
+  const handlePayNow = async (e) => {
+    e.preventDefault();
+    if (!holdData || holdExpired) return;
+
+    setSubmitting(true);
+    setError("");
+    try {
+      const payload = {
+        method: paymentMethod,
+        outcome: simOutcome,
+        upi_id: paymentMethod === "upi" ? upiId : "",
+        card_last4:
+          paymentMethod === "card"
+            ? cardNumber.replace(/\D/g, "").slice(-4) || "4242"
+            : "",
+        bank_name: paymentMethod === "netbanking" ? bankName : "",
+      };
+
+      const result = await confirmHoldPayment(
+        holdData.booking.id,
+        payload,
+        payKeyRef.current
+      );
+      setConfirmedResult(result);
+      setHoldData(null);
+    } catch (err) {
+      const statusCode = err?.response?.status;
+      const serverMsg =
+        err?.response?.data?.message ||
+        extractApiError(err, "Payment failed. Please try again.");
+      setError(serverMsg);
+      // Rotate payment idempotency key so user can retry with another method/outcome
+      payKeyRef.current = createIdempotencyKey();
+      if (statusCode === 400 && /expired/i.test(serverMsg)) {
+        onSeatsReleased?.(event.id, holdData.booking.tickets);
+        setHoldData(null);
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleReleaseHold = async () => {
+    if (!holdData) {
+      onClose();
+      return;
+    }
+    setReleasingHold(true);
+    setError("");
+    try {
+      await releaseCheckoutHold(holdData.booking.id);
+      onSeatsReleased?.(event.id, holdData.booking.tickets);
+      setHoldData(null);
+      onClose();
+    } catch (err) {
+      setError(extractApiError(err, "Could not release seat hold."));
+    } finally {
+      setReleasingHold(false);
+    }
+  };
+
+  const confirmedBooking = confirmedResult?.booking;
+  const confirmedPayment = confirmedResult?.payment;
   const hasConfirmedDiscount =
     confirmedBooking &&
     (Number(confirmedBooking.discount_amount) > 0 ||
@@ -138,7 +287,11 @@ export function BookingModal({ event, onClose, onBooked }) {
               id="booking-modal-title"
               className="mt-0.5 text-lg font-bold text-slate-900"
             >
-              {confirmedBooking ? "Booking Confirmed" : event.name}
+              {confirmedBooking
+                ? "Booking Confirmed"
+                : holdData
+                ? "Complete Payment"
+                : event.name}
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
               {formatEventDate(event.date_time)} • {event.venue}
@@ -146,7 +299,8 @@ export function BookingModal({ event, onClose, onBooked }) {
           </div>
           <button
             type="button"
-            onClick={onClose}
+            disabled={submitting || releasingHold}
+            onClick={holdData ? handleReleaseHold : onClose}
             aria-label="Close modal"
             className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
           >
@@ -154,6 +308,7 @@ export function BookingModal({ event, onClose, onBooked }) {
           </button>
         </div>
 
+        {/* STAGE 3: CONFIRMED RECEIPT */}
         {confirmedBooking ? (
           <div className="mt-6">
             <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
@@ -175,6 +330,22 @@ export function BookingModal({ event, onClose, onBooked }) {
                     <dt className="text-emerald-700">Gate pass code</dt>
                     <dd className="font-mono-num font-semibold">
                       {confirmedBooking.pass_code}
+                    </dd>
+                  </div>
+                )}
+                {confirmedPayment?.gateway_payment_id && (
+                  <div className="flex justify-between">
+                    <dt className="text-emerald-700">Payment ref</dt>
+                    <dd className="font-mono-num text-xs font-semibold">
+                      {confirmedPayment.gateway_payment_id}
+                    </dd>
+                  </div>
+                )}
+                {confirmedPayment?.payment_details && (
+                  <div className="flex justify-between">
+                    <dt className="text-emerald-700">Method</dt>
+                    <dd className="text-xs font-medium">
+                      {confirmedPayment.payment_details}
                     </dd>
                   </div>
                 )}
@@ -212,8 +383,199 @@ export function BookingModal({ event, onClose, onBooked }) {
               Done
             </button>
           </div>
+        ) : holdData ? (
+          /* STAGE 2: DUMMY PAYMENT GATEWAY + 10-MIN SEAT HOLD TIMER */
+          <form onSubmit={handlePayNow} className="mt-5 space-y-4">
+            <div
+              className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
+                holdExpired
+                  ? "border-rose-200 bg-rose-50 text-rose-800"
+                  : secondsLeft <= 120
+                  ? "border-amber-200 bg-amber-50 text-amber-900"
+                  : "border-emerald-200 bg-emerald-50 text-emerald-900"
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Clock className="h-4 w-4 shrink-0" />
+                {holdExpired
+                  ? "Seat hold expired"
+                  : "Seats reserved while you pay"}
+              </span>
+              <span className="font-mono-num text-sm font-bold">
+                {formatCountdown(secondsLeft)}
+              </span>
+            </div>
+
+            {error && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            {/* Order Summary */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs space-y-1">
+              <div className="flex justify-between text-slate-500">
+                <span>Order ID</span>
+                <span className="font-mono-num font-semibold text-slate-700">
+                  {holdData.payment.gateway_order_id}
+                </span>
+              </div>
+              <div className="flex justify-between text-slate-500">
+                <span>Tickets</span>
+                <span className="font-mono-num font-semibold text-slate-800">
+                  {holdData.booking.tickets}
+                </span>
+              </div>
+              <div className="flex justify-between border-t border-slate-200 pt-1.5 text-sm font-bold text-slate-900">
+                <span>Amount payable</span>
+                <span className="font-mono-num">
+                  {formatCurrency(holdData.booking.total_price)}
+                </span>
+              </div>
+            </div>
+
+            {/* Payment Method Selector */}
+            <div>
+              <p className="mb-1.5 text-xs font-semibold text-slate-700">
+                Select payment method
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {PAYMENT_METHODS.map(({ id, label, icon: Icon }) => {
+                  const active = paymentMethod === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setPaymentMethod(id)}
+                      className={`flex flex-col items-center gap-1 rounded-xl border py-2.5 text-xs font-semibold transition-colors ${
+                        active
+                          ? "border-slate-900 bg-slate-900 text-white"
+                          : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" />
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Method-Specific Dummy Inputs */}
+            {paymentMethod === "upi" && (
+              <div>
+                <label
+                  htmlFor="gateway-upi-id"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  UPI ID
+                </label>
+                <input
+                  id="gateway-upi-id"
+                  type="text"
+                  required
+                  value={upiId}
+                  onChange={(e) => setUpiId(e.target.value)}
+                  placeholder="name@okaxis"
+                  className="font-mono-num mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                />
+              </div>
+            )}
+
+            {paymentMethod === "card" && (
+              <div>
+                <label
+                  htmlFor="gateway-card-number"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  Test Card Number (sandbox only — never stored)
+                </label>
+                <input
+                  id="gateway-card-number"
+                  type="text"
+                  required
+                  maxLength={19}
+                  value={cardNumber}
+                  onChange={(e) => setCardNumber(e.target.value)}
+                  placeholder="4242 4242 4242 4242"
+                  className="font-mono-num mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                />
+              </div>
+            )}
+
+            {paymentMethod === "netbanking" && (
+              <div>
+                <label
+                  htmlFor="gateway-bank-select"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  Select Bank
+                </label>
+                <select
+                  id="gateway-bank-select"
+                  value={bankName}
+                  onChange={(e) => setBankName(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                >
+                  {BANKS.map((bank) => (
+                    <option key={bank} value={bank}>
+                      {bank}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {/* Sandbox Outcome Simulator */}
+            <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="gateway-sim-outcome"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                  Sandbox mode
+                </label>
+                <select
+                  id="gateway-sim-outcome"
+                  value={simOutcome}
+                  onChange={(e) => setSimOutcome(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800 focus:border-slate-900 focus:outline-none"
+                >
+                  <option value="success">Simulate Success</option>
+                  <option value="decline">Simulate Bank Decline</option>
+                  <option value="timeout">Simulate Gateway Timeout</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={submitting || releasingHold}
+                onClick={handleReleaseHold}
+                className="flex-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                {releasingHold ? "Releasing..." : "Cancel Hold"}
+              </button>
+              <button
+                type="submit"
+                disabled={submitting || releasingHold || holdExpired}
+                className="flex-1 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
+              >
+                {submitting
+                  ? "Processing..."
+                  : `Pay ${formatCurrency(holdData.booking.total_price)}`}
+              </button>
+            </div>
+          </form>
         ) : (
-          <form onSubmit={handleConfirmBooking} className="mt-6 space-y-5">
+          /* STAGE 1: SELECT TICKETS & OPTIONAL PROMO CODE */
+          <form onSubmit={handleReserveHold} className="mt-6 space-y-5">
             {error && (
               <div
                 role="alert"
@@ -374,6 +736,11 @@ export function BookingModal({ event, onClose, onBooked }) {
                   {formatCurrency(finalTotal)}
                 </span>
               </div>
+              {finalTotal > 0 && (
+                <p className="text-[11px] text-slate-400">
+                  Seats are held exclusively for 10 minutes during payment.
+                </p>
+              )}
             </div>
 
             <div className="flex gap-2.5">
@@ -390,7 +757,11 @@ export function BookingModal({ event, onClose, onBooked }) {
                 disabled={submitting}
                 className="flex-1 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
               >
-                {submitting ? "Reserving..." : "Confirm Booking"}
+                {submitting
+                  ? "Reserving..."
+                  : finalTotal === 0
+                  ? "Confirm Free Booking"
+                  : "Proceed to Payment"}
               </button>
             </div>
           </form>

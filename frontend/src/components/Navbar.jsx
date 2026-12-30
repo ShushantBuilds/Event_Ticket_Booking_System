@@ -3,17 +3,22 @@ import {
   Ticket,
   CalendarDays,
   ReceiptText,
+  ShoppingCart,
   ShieldCheck,
   Wallet,
   LogOut,
   QrCode,
   BarChart3,
   Tag,
+  User,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { useCart } from "../context/CartContext";
+import { NotificationBell } from "./NotificationBell";
 
 export function Navbar() {
   const { user, isAdmin, logout } = useAuth();
+  const { cart } = useCart();
   const navigate = useNavigate();
 
   const handleLogout = () => {
@@ -22,7 +27,7 @@ export function Navbar() {
   };
 
   const linkClass = ({ isActive }) =>
-    `inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+    `inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors ${
       isActive
         ? "bg-slate-900 text-white"
         : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
@@ -30,8 +35,8 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-sm">
-      <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6 lg:px-8">
-        <div className="flex items-center gap-6">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
+        <div className="flex flex-wrap items-center gap-4 lg:gap-6">
           <NavLink to="/" className="flex items-center gap-2.5">
             <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-600 text-white shadow-xs">
               <Ticket className="h-5 w-5" />
@@ -46,10 +51,19 @@ export function Navbar() {
             </div>
           </NavLink>
 
-          <nav className="flex items-center gap-1">
+          <nav className="flex flex-wrap items-center gap-1">
             <NavLink to="/" end className={linkClass}>
               <CalendarDays className="h-4 w-4" />
               <span>Events</span>
+            </NavLink>
+            <NavLink to="/cart" className={linkClass}>
+              <ShoppingCart className="h-4 w-4" />
+              <span>Cart</span>
+              {cart.total_tickets > 0 && (
+                <span className="font-mono-num ml-0.5 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+                  {cart.total_tickets}
+                </span>
+              )}
             </NavLink>
             <NavLink to="/bookings" className={linkClass}>
               <ReceiptText className="h-4 w-4" />
@@ -82,15 +96,31 @@ export function Navbar() {
           </nav>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="hidden text-right sm:block">
-            <p className="text-sm font-semibold leading-none text-slate-900">
-              {user?.full_name}
-            </p>
-            <p className="mt-0.5 text-xs text-slate-500">
-              {isAdmin ? "Administrator" : user?.email}
-            </p>
-          </div>
+        <div className="flex items-center gap-2.5">
+          <NotificationBell />
+
+          <NavLink
+            to="/account"
+            aria-label="Account settings"
+            className={({ isActive }) =>
+              `inline-flex items-center gap-2 rounded-lg px-2 py-1.5 transition-colors ${
+                isActive ? "bg-slate-100" : "hover:bg-slate-100"
+              }`
+            }
+          >
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 sm:hidden">
+              <User className="h-4 w-4" />
+            </span>
+            <div className="hidden text-right sm:block">
+              <p className="text-sm font-semibold leading-none text-slate-900">
+                {user?.full_name}
+              </p>
+              <p className="mt-0.5 text-xs text-slate-500">
+                {isAdmin ? "Administrator" : user?.email}
+              </p>
+            </div>
+          </NavLink>
+
           <button
             type="button"
             onClick={handleLogout}

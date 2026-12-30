@@ -1,4 +1,13 @@
-import { Calendar, MapPin, Ticket, Users } from "lucide-react";
+import {
+  Calendar,
+  Heart,
+  MapPin,
+  Minus,
+  Plus,
+  ShoppingCart,
+  Ticket,
+  Users,
+} from "lucide-react";
 import { formatCurrency, formatEventDate } from "../utils/formatters";
 
 const CATEGORY_STYLES = {
@@ -8,7 +17,16 @@ const CATEGORY_STYLES = {
   theatre: "bg-rose-50 text-rose-700 border-rose-200",
 };
 
-export function EventCard({ event, onBookClick }) {
+export function EventCard({
+  event,
+  onBookClick,
+  cartItem = null,
+  onAddToCart,
+  onUpdateCartQty,
+  busy = false,
+  isSaved = false,
+  onToggleSave = null,
+}) {
   const hasStarted = new Date(event.date_time) <= new Date();
   const isSoldOut = event.seats_available <= 0;
   const isBookDisabled = hasStarted || isSoldOut;
@@ -29,6 +47,14 @@ export function EventCard({ event, onBookClick }) {
           tone: "text-emerald-700 bg-emerald-50 border-emerald-200",
         };
 
+  const handlePrimaryAction = () => {
+    if (onAddToCart) {
+      onAddToCart(event);
+    } else if (onBookClick) {
+      onBookClick(event);
+    }
+  };
+
   return (
     <article className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 transition-all hover:border-slate-300 hover:shadow-sm">
       <div>
@@ -38,9 +64,26 @@ export function EventCard({ event, onBookClick }) {
           >
             {event.category}
           </span>
-          <span className="font-mono-num text-xs font-medium text-slate-400">
-            {event.event_code}
-          </span>
+          <div className="flex items-center gap-1.5">
+            <span className="font-mono-num text-xs font-medium text-slate-400">
+              {event.event_code}
+            </span>
+            {onToggleSave && (
+              <button
+                type="button"
+                onClick={() => onToggleSave(event.id)}
+                aria-label={isSaved ? `Unsave ${event.name}` : `Save ${event.name}`}
+                aria-pressed={isSaved}
+                className={`rounded-lg p-1.5 transition-colors ${
+                  isSaved
+                    ? "bg-rose-50 text-rose-600"
+                    : "text-slate-400 hover:bg-slate-100 hover:text-rose-500"
+                }`}
+              >
+                <Heart className={`h-4 w-4 ${isSaved ? "fill-current" : ""}`} />
+              </button>
+            )}
+          </div>
         </div>
 
         <h3 className="text-lg font-bold leading-snug text-slate-900">
@@ -77,17 +120,55 @@ export function EventCard({ event, onBookClick }) {
           </span>
         </div>
 
-        <button
-          type="button"
-          disabled={isBookDisabled}
-          onClick={() => onBookClick(event)}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
-        >
-          <Ticket className="h-4 w-4" />
-          <span>
-            {hasStarted ? "Event Started" : isSoldOut ? "Sold Out" : "Book Tickets"}
-          </span>
-        </button>
+        {!isBookDisabled && cartItem && onUpdateCartQty ? (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-1.5">
+            <button
+              type="button"
+              disabled={busy}
+              aria-label={`Decrease cart quantity for ${event.name}`}
+              onClick={() => onUpdateCartQty(cartItem, cartItem.tickets - 1)}
+              className="flex h-8 w-8 items-center justify-center rounded-lg bg-white text-emerald-800 shadow-2xs transition-colors hover:bg-emerald-100 disabled:opacity-40"
+            >
+              <Minus className="h-4 w-4" />
+            </button>
+            <span className="font-mono-num text-xs font-bold text-emerald-900">
+              {cartItem.tickets} in cart
+            </span>
+            <button
+              type="button"
+              disabled={busy || cartItem.tickets >= event.seats_available}
+              aria-label={`Increase cart quantity for ${event.name}`}
+              onClick={() => onUpdateCartQty(cartItem, cartItem.tickets + 1)}
+              className="flex h-8 w-8 items-center justify-center rounded-lg bg-white text-emerald-800 shadow-2xs transition-colors hover:bg-emerald-100 disabled:opacity-40"
+            >
+              <Plus className="h-4 w-4" />
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={isBookDisabled || busy}
+            onClick={handlePrimaryAction}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+          >
+            {onAddToCart ? (
+              <ShoppingCart className="h-4 w-4" />
+            ) : (
+              <Ticket className="h-4 w-4" />
+            )}
+            <span>
+              {hasStarted
+                ? "Event Started"
+                : isSoldOut
+                  ? "Sold Out"
+                  : busy
+                    ? "Adding..."
+                    : onAddToCart
+                      ? "Add to Cart"
+                      : "Book Tickets"}
+            </span>
+          </button>
+        )}
       </div>
     </article>
   );

@@ -1,21 +1,49 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 import { EventCard } from "../components/EventCard";
 import { EventsPage } from "../pages/EventsPage";
+import { CartPage } from "../pages/CartPage";
+import { CheckoutPage } from "../pages/CheckoutPage";
 import { MyBookingsPage } from "../pages/MyBookingsPage";
+import { CartProvider } from "../context/CartContext";
 import * as eventsApi from "../api/events";
 import * as bookingsApi from "../api/bookings";
-import * as promosApi from "../api/promos";
+import * as cartApi from "../api/cart";
+import * as razorpayUtils from "../utils/razorpay";
 
 vi.mock("../api/events");
 vi.mock("../api/bookings");
-vi.mock("../api/promos");
+vi.mock("../api/cart");
+vi.mock("../utils/razorpay");
+vi.mock("../context/AuthContext", () => ({
+  useAuth: () => ({
+    isAuthenticated: true,
+    user: { full_name: "Aarav Mehta", email: "aarav@eventpulse.dev" },
+  }),
+}));
 
 const FUTURE_ISO = new Date(Date.now() + 86400000 * 5).toISOString();
 const PAST_ISO = new Date(Date.now() - 86400000).toISOString();
+const HOLD_EXPIRES_ISO = () => new Date(Date.now() + 600000).toISOString();
+
+const EMPTY_CART = {
+  items: [],
+  item_count: 0,
+  total_tickets: 0,
+  subtotal_price: "0.00",
+  has_unavailable_items: false,
+};
+
+function renderWithCart(ui, { initialEntries = ["/"] } = {}) {
+  return render(
+    <MemoryRouter initialEntries={initialEntries}>
+      <CartProvider>{ui}</CartProvider>
+    </MemoryRouter>
+  );
+}
 
 describe("EventCard availability states", () => {
   it("disables Book button when event is sold out", () => {
@@ -82,12 +110,13 @@ describe("EventCard availability states", () => {
   });
 });
 
-describe("EventsPage search and booking flow", () => {
+describe("EventsPage search and Cart maintenance flow", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    cartApi.fetchCart.mockResolvedValue(EMPTY_CART);
   });
 
-  it("lists events, searches by name, and books tickets via modal", async () => {
+  it("lists events, searches by name, adds tickets to cart, and adjusts inline quantity", async () => {
     const user = userEvent.setup();
     const sampleEvent = {
       id: "ev-10",
@@ -98,6 +127,29 @@ describe("EventsPage search and booking flow", () => {
       date_time: FUTURE_ISO,
       ticket_price: "800.00",
       seats_available: 10,
+    };
+
+    const cartWithOne = {
+      items: [
+        {
+          id: "ci-10",
+          tickets: 1,
+          line_total: "800.00",
+          issue: null,
+          event: sampleEvent,
+        },
+      ],
+      item_count: 1,
+      total_tickets: 1,
+      subtotal_price: "800.00",
+      has_unavailable_items: false,
+    };
+
+    const cartWithTwo = {
+      ...cartWithOne,
+      items: [{ ...cartWithOne.items[0], tickets: 2, line_total: "1600.00" }],
+      total_tickets: 2,
+      subtotal_price: "1600.00",
     };
 
     eventsApi.fetchUpcomingEvents.mockResolvedValue({
@@ -112,14 +164,10 @@ describe("EventsPage search and booking flow", () => {
       previous: null,
       results: [sampleEvent],
     });
-    eventsApi.bookEventTickets.mockResolvedValue({
-      id: "bk-10",
-      tickets: 2,
-      total_price: "1600.00",
-      status: "confirmed",
-    });
+    cartApi.addCartItem.mockResolvedValue(cartWithOne);
+    cartApi.updateCartItemQty.mockResolvedValue(cartWithTwo);
 
-    render(<EventsPage />);
+    renderWithCart(<EventsPage />);
 
     expect(
       await screen.findByText("Acoustic Sunset Sessions")
@@ -135,34 +183,134 @@ describe("EventsPage search and booking flow", () => {
       );
     });
 
-    await user.click(screen.getByRole("button", { name: /book tickets/i }));
-    await user.click(screen.getByLabelText(/increase tickets/i));
-    await user.click(screen.getByRole("button", { name: /confirm booking/i }));
+    // Add 1 ticket to cart
+    await user.click(screen.getByRole("button", { name: /add to cart/i }));
+    await waitFor(() => {
+      expect(cartApi.addCartItem).toHaveBeenCalledWith("ev-10", 1);
+    });
+    expect(await screen.findByText("1 in cart")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/1 ticket in your cart/i);
 
-    expect(await screen.findByText(/booking confirmed/i)).toBeInTheDocument();
-    expect(eventsApi.bookEventTickets).toHaveBeenCalledWith("ev-10", 2);
+    // Increment inline to 2 tickets
+    await user.click(
+      screen.getByLabelText(/increase cart quantity for acoustic sunset sessions/i)
+    );
+    await waitFor(() => {
+      expect(cartApi.updateCartItemQty).toHaveBeenCalledWith("ci-10", 2);
+    });
+    expect(await screen.findByText("2 in cart")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /checkout/i })).toHaveAttribute(
+      "href",
+      "/checkout"
+    );
   });
 
-  it("applies a promo code preview and submits the promo code on booking", async () => {
+  it("updates quantities on CartPage and navigates to Checkout", async () => {
     const user = userEvent.setup();
     const sampleEvent = {
-      id: "ev-20",
-      event_code: "CONC-20",
-      name: "Jazz Rooftop Live",
-      venue: "Indore",
+      id: "ev-15",
+      event_code: "CONC-15",
+      name: "Indie Rooftop Live",
+      venue: "Mumbai",
       category: "concert",
       date_time: FUTURE_ISO,
       ticket_price: "1000.00",
-      seats_available: 10,
+      seats_available: 12,
     };
 
-    eventsApi.fetchUpcomingEvents.mockResolvedValue({
-      count: 1,
-      next: null,
-      previous: null,
-      results: [sampleEvent],
+    const initialCart = {
+      items: [
+        {
+          id: "ci-15",
+          tickets: 1,
+          line_total: "1000.00",
+          issue: null,
+          event: sampleEvent,
+        },
+      ],
+      item_count: 1,
+      total_tickets: 1,
+      subtotal_price: "1000.00",
+      has_unavailable_items: false,
+    };
+    const updatedCart = {
+      ...initialCart,
+      items: [{ ...initialCart.items[0], tickets: 2, line_total: "2000.00" }],
+      total_tickets: 2,
+      subtotal_price: "2000.00",
+    };
+
+    cartApi.fetchCart.mockResolvedValue(initialCart);
+    cartApi.updateCartItemQty.mockResolvedValue(updatedCart);
+
+    renderWithCart(
+      <Routes>
+        <Route path="/cart" element={<CartPage />} />
+        <Route path="/checkout" element={<div>Checkout Screen</div>} />
+      </Routes>,
+      { initialEntries: ["/cart"] }
+    );
+
+    expect(await screen.findByText("Indie Rooftop Live")).toBeInTheDocument();
+
+    await user.click(
+      screen.getByLabelText(/increase quantity for indie rooftop live/i)
+    );
+    await waitFor(() => {
+      expect(cartApi.updateCartItemQty).toHaveBeenCalledWith("ci-15", 2);
     });
-    promosApi.previewEventPromo.mockResolvedValue({
+
+    await user.click(
+      screen.getByRole("button", { name: /proceed to checkout/i })
+    );
+    expect(await screen.findByText("Checkout Screen")).toBeInTheDocument();
+  });
+});
+
+describe("CheckoutPage promo and Razorpay payment flow", () => {
+  const sampleEvent = {
+    id: "ev-20",
+    event_code: "CONC-20",
+    name: "Jazz Rooftop Live",
+    venue: "Indore",
+    category: "concert",
+    date_time: FUTURE_ISO,
+    ticket_price: "1000.00",
+    seats_available: 10,
+  };
+
+  const populatedCart = {
+    items: [
+      {
+        id: "ci-20",
+        tickets: 2,
+        line_total: "2000.00",
+        issue: null,
+        event: sampleEvent,
+      },
+    ],
+    item_count: 1,
+    total_tickets: 2,
+    subtotal_price: "2000.00",
+    has_unavailable_items: false,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    razorpayUtils.loadRazorpayCheckout.mockResolvedValue(true);
+  });
+
+  afterEach(() => {
+    delete window.Razorpay;
+  });
+
+  it("applies promo code, launches Razorpay checkout, verifies signature, and shows confirmed receipt", async () => {
+    const user = userEvent.setup();
+    cartApi.fetchCart
+      .mockResolvedValueOnce(populatedCart)
+      .mockResolvedValue(EMPTY_CART);
+
+    cartApi.previewCartPromo.mockResolvedValue({
       promo_code: "EARLY20",
       description: "20% off",
       discount_type: "percentage",
@@ -171,79 +319,107 @@ describe("EventsPage search and booking flow", () => {
       discount_amount: "400.00",
       total_price: "1600.00",
     });
-    eventsApi.bookEventTickets.mockResolvedValue({
-      id: "bk-20",
-      tickets: 2,
-      pass_code: "EP-7F9A-3C2B",
-      subtotal_price: "2000.00",
-      discount_amount: "400.00",
+
+    cartApi.createCheckoutOrder.mockResolvedValue({
+      order: {
+        id: "ord-20",
+        receipt: "RCPT-202601",
+        razorpay_order_id: "order_Rzp20",
+        subtotal_price: "2000.00",
+        discount_amount: "400.00",
+        total_price: "1600.00",
+        promo_code_snapshot: "EARLY20",
+        status: "pending_payment",
+        hold_expires_at: HOLD_EXPIRES_ISO(),
+      },
+      razorpay: {
+        key_id: "rzp_test_key",
+        order_id: "order_Rzp20",
+        amount: 160000,
+        currency: "INR",
+        name: "EventPulse",
+        description: "EventPulse Tickets (RCPT-202601)",
+        prefill: { name: "Aarav Mehta", email: "aarav@eventpulse.dev" },
+      },
+    });
+
+    cartApi.verifyRazorpayPayment.mockResolvedValue({
+      id: "ord-20",
+      receipt: "RCPT-202601",
+      razorpay_payment_id: "pay_Rzp20",
       total_price: "1600.00",
-      promo_code_snapshot: "EARLY20",
-      status: "confirmed",
+      status: "paid",
+      bookings: [
+        {
+          id: "bk-20",
+          tickets: 2,
+          pass_code: "EP-7F9A-3C2B",
+          total_price: "1600.00",
+          status: "confirmed",
+          event: sampleEvent,
+        },
+      ],
     });
 
-    render(<EventsPage />);
-
-    expect(await screen.findByText("Jazz Rooftop Live")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /book tickets/i }));
-
-    const dialog = screen.getByRole("dialog");
-    await user.click(within(dialog).getByLabelText(/increase tickets/i));
-    await user.type(within(dialog).getByLabelText(/promo code/i), "early20");
-    await user.click(within(dialog).getByRole("button", { name: /^apply$/i }));
-
-    await waitFor(() => {
-      expect(promosApi.previewEventPromo).toHaveBeenCalledWith(
-        "ev-20",
-        2,
-        "EARLY20"
-      );
-    });
-    expect(
-      await within(dialog).findByText(/promo \(EARLY20\)/i)
-    ).toBeInTheDocument();
-    expect(
-      within(dialog).getByText(/total after discount/i)
-    ).toBeInTheDocument();
-
-    await user.click(
-      within(dialog).getByRole("button", { name: /confirm booking/i })
-    );
-
-    expect(
-      await within(dialog).findByText(/booking confirmed/i)
-    ).toBeInTheDocument();
-    expect(eventsApi.bookEventTickets).toHaveBeenCalledWith(
-      "ev-20",
-      2,
-      "EARLY20"
-    );
-    expect(
-      within(dialog).getByText(/promo \(EARLY20\)/i)
-    ).toBeInTheDocument();
-    expect(within(dialog).getByText("EP-7F9A-3C2B")).toBeInTheDocument();
-  });
-
-  it("shows promo error on invalid code and invalidates applied promo if ticket count changes", async () => {
-    const user = userEvent.setup();
-    const sampleEvent = {
-      id: "ev-21",
-      event_code: "CONC-21",
-      name: "Midnight Comedy Jam",
-      venue: "Indore",
-      category: "theatre",
-      date_time: FUTURE_ISO,
-      ticket_price: "500.00",
-      seats_available: 10,
+    window.Razorpay = class MockRazorpay {
+      constructor(options) {
+        this.options = options;
+      }
+      on = vi.fn();
+      open = vi.fn(() => {
+        this.options.handler({
+          razorpay_order_id: "order_Rzp20",
+          razorpay_payment_id: "pay_Rzp20",
+          razorpay_signature: "sig_valid_20",
+        });
+      });
     };
 
-    eventsApi.fetchUpcomingEvents.mockResolvedValue({
-      count: 1,
-      next: null,
-      previous: null,
-      results: [sampleEvent],
+    renderWithCart(<CheckoutPage />, { initialEntries: ["/checkout"] });
+
+    expect(await screen.findByText("Jazz Rooftop Live")).toBeInTheDocument();
+
+    // Apply promo code
+    await user.type(screen.getByPlaceholderText(/enter promo code/i), "early20");
+    await user.click(screen.getByRole("button", { name: /^apply$/i }));
+
+    await waitFor(() => {
+      expect(cartApi.previewCartPromo).toHaveBeenCalledWith("EARLY20");
     });
-    promosApi.previewEventPromo
+    expect(
+      await screen.findByText(/code EARLY20 applied/i)
+    ).toBeInTheDocument();
+
+    // Initiate Razorpay payment
+    await user.click(
+      screen.getByRole("button", { name: /pay .* with razorpay/i })
+    );
+
+    await waitFor(() => {
+      expect(cartApi.createCheckoutOrder).toHaveBeenCalledWith(
+        "EARLY20",
+        expect.any(String)
+      );
+    });
+    await waitFor(() => {
+      expect(cartApi.verifyRazorpayPayment).toHaveBeenCalledWith("ord-20", {
+        razorpay_order_id: "order_Rzp20",
+        razorpay_payment_id: "pay_Rzp20",
+        razorpay_signature: "sig_valid_20",
+      });
+    });
+
+    expect(
+      await screen.findByText(/payment successful — tickets confirmed/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText("EP-7F9A-3C2B")).toBeInTheDocument();
+    expect(screen.getByText("pay_Rzp20")).toBeInTheDocument();
+  });
+
+  it("shows promo error on invalid code and allows removing an applied promo", async () => {
+    const user = userEvent.setup();
+    cartApi.fetchCart.mockResolvedValue(populatedCart);
+    cartApi.previewCartPromo
       .mockRejectedValueOnce({
         response: { data: { detail: "This promo code has expired." } },
       })
@@ -252,57 +428,94 @@ describe("EventsPage search and booking flow", () => {
         description: "10% off",
         discount_type: "percentage",
         discount_value: "10.00",
-        subtotal_price: "500.00",
-        discount_amount: "50.00",
-        total_price: "450.00",
+        subtotal_price: "2000.00",
+        discount_amount: "200.00",
+        total_price: "1800.00",
       });
-    eventsApi.bookEventTickets.mockResolvedValue({
-      id: "bk-21",
-      tickets: 2,
-      total_price: "1000.00",
-      status: "confirmed",
-    });
 
-    render(<EventsPage />);
+    renderWithCart(<CheckoutPage />, { initialEntries: ["/checkout"] });
 
-    expect(await screen.findByText("Midnight Comedy Jam")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /book tickets/i }));
+    expect(await screen.findByText("Jazz Rooftop Live")).toBeInTheDocument();
+    const promoInput = screen.getByPlaceholderText(/enter promo code/i);
 
-    const dialog = screen.getByRole("dialog");
-    const promoInput = within(dialog).getByLabelText(/promo code/i);
-
-    // 1. Invalid code shows alert
     await user.type(promoInput, "OLD50");
-    await user.click(within(dialog).getByRole("button", { name: /^apply$/i }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      /expired/i
-    );
+    await user.click(screen.getByRole("button", { name: /^apply$/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/expired/i);
 
-    // 2. Valid code applies
     await user.clear(promoInput);
     await user.type(promoInput, "SAVE10");
-    await user.click(within(dialog).getByRole("button", { name: /^apply$/i }));
-    expect(
-      await within(dialog).findByText(/promo \(SAVE10\)/i)
-    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^apply$/i }));
+    expect(await screen.findByText(/code SAVE10 applied/i)).toBeInTheDocument();
 
-    // 3. Changing ticket count invalidates applied promo so stale discount isn't booked
-    await user.click(within(dialog).getByLabelText(/increase tickets/i));
-    expect(
-      within(dialog).getByText(/ticket count changed/i)
-    ).toBeInTheDocument();
-    expect(
-      within(dialog).getByRole("button", { name: /^apply$/i })
-    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^remove$/i }));
+    expect(screen.queryByText(/code SAVE10 applied/i)).not.toBeInTheDocument();
+  });
 
-    // 4. Booking without re-applying sends 2-arg call (no promo)
+  it("keeps seat hold alive when Razorpay popup is dismissed and releases hold on Cancel", async () => {
+    const user = userEvent.setup();
+    cartApi.fetchCart.mockResolvedValue(populatedCart);
+
+    cartApi.createCheckoutOrder.mockResolvedValue({
+      order: {
+        id: "ord-30",
+        receipt: "RCPT-HOLD30",
+        razorpay_order_id: "order_Rzp30",
+        subtotal_price: "2000.00",
+        discount_amount: "0.00",
+        total_price: "2000.00",
+        promo_code_snapshot: "",
+        status: "pending_payment",
+        hold_expires_at: HOLD_EXPIRES_ISO(),
+      },
+      razorpay: {
+        key_id: "rzp_test_key",
+        order_id: "order_Rzp30",
+        amount: 200000,
+        currency: "INR",
+        name: "EventPulse",
+        description: "EventPulse Tickets (RCPT-HOLD30)",
+        prefill: { name: "Aarav Mehta", email: "aarav@eventpulse.dev" },
+      },
+    });
+    cartApi.releaseCheckoutOrder.mockResolvedValue({
+      id: "ord-30",
+      status: "expired",
+    });
+
+    window.Razorpay = class MockRazorpay {
+      constructor(options) {
+        this.options = options;
+      }
+      on = vi.fn();
+      open = vi.fn(() => {
+        this.options.modal.ondismiss();
+      });
+    };
+
+    renderWithCart(<CheckoutPage />, { initialEntries: ["/checkout"] });
+
+    expect(await screen.findByText("Jazz Rooftop Live")).toBeInTheDocument();
     await user.click(
-      within(dialog).getByRole("button", { name: /confirm booking/i })
+      screen.getByRole("button", { name: /pay .* with razorpay/i })
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /payment window closed/i
     );
     expect(
-      await within(dialog).findByText(/booking confirmed/i)
+      screen.getByRole("button", { name: /resume razorpay payment/i })
     ).toBeInTheDocument();
-    expect(eventsApi.bookEventTickets).toHaveBeenCalledWith("ev-21", 2);
+
+    await user.click(
+      screen.getByRole("button", { name: /cancel & release seats/i })
+    );
+
+    await waitFor(() => {
+      expect(cartApi.releaseCheckoutOrder).toHaveBeenCalledWith("ord-30");
+    });
+    expect(
+      await screen.findByRole("button", { name: /pay .* with razorpay/i })
+    ).toBeInTheDocument();
   });
 });
 
